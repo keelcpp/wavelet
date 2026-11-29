@@ -52,18 +52,26 @@ Array<f64> circ_corr_back(ArrayRef<f64> x, ArrayRef<f64> h, usize step_mod, Allo
 
 } // namespace
 
-SwtResult swt_ad(ArrayRef<f64> x, i32 level, ArrayRef<f64> lo_d, ArrayRef<f64> hi_d, Allocator* alloc) {
-    SwtResult res{Array<f64>(alloc), Array<f64>(alloc), 0, 0};
+Result<SwtResult> swt_ad(ArrayRef<f64> x, i32 level, ArrayRef<f64> lo_d, ArrayRef<f64> hi_d,
+                         Allocator* alloc) {
     const usize lf = lo_d.size();
-    if (level < 1 || lf < 2 || (lf & 1u) != 0u || lf != hi_d.size()) return res;
+    if (level < 1 || lf < 2 || (lf & 1u) != 0u || lf != hi_d.size()) {
+        return ErrorCode::InvalidArgument;
+    }
 
     const usize n = x.size();
     const usize h_rows = as<usize>(level);
-    if (n == 0 || h_rows >= sizeof(usize) * 8) return res;
+    if (n == 0 || h_rows >= sizeof(usize) * 8) {
+        return ErrorCode::InvalidArgument;
+    }
 
     const usize needed = as<usize>(1) << h_rows;
-    if (n % needed != 0) return res;
-    if (h_rows > Limits<usize>::kMax / n) return res;
+    if (n % needed != 0) {
+        return ErrorCode::InvalidArgument;
+    }
+    if (h_rows > Limits<usize>::kMax / n) {
+        return ErrorCode::Overflow;
+    }
 
     ArenaTemp scratch = keel::get_scratch(alloc);
     Array<f64> xv(scratch.allocator());
@@ -75,14 +83,14 @@ SwtResult swt_ad(ArrayRef<f64> x, i32 level, ArrayRef<f64> lo_d, ArrayRef<f64> h
     a_row.resize(n);
     d_row.resize(n);
 
-    res.swa_colmajor.resize(h_rows * n);
-    res.swd_colmajor.resize(h_rows * n);
-    res.levels = h_rows;
-    res.length = n;
+    SwtResult res{Array<f64>(alloc), Array<f64>(alloc), h_rows, n};
+    res.swa.resize(h_rows * n);
+    res.swd.resize(h_rows * n);
 
     const usize half = lf / 2;
 
-    auto conv_dilated = [&](ArrayRef<f64> src, ArrayRef<f64> h, usize step, MutArrayRef<f64> out) noexcept {
+    auto conv_dilated = [&](ArrayRef<f64> src, ArrayRef<f64> h, usize step,
+                            MutArrayRef<f64> out) noexcept {
         for (usize m = 0; m < n; ++m) out[m] = 0.0;
         // Initial offset = (half * step) mod n, computed without overflow.
         usize off = 0;
@@ -104,26 +112,32 @@ SwtResult swt_ad(ArrayRef<f64> x, i32 level, ArrayRef<f64> lo_d, ArrayRef<f64> h
 
     for (usize k = 0; k < h_rows; ++k) {
         const usize step = as<usize>(1) << k;
-        conv_dilated(ArrayRef<f64>(xv.data(), n), hi_d, step, MutArrayRef<f64>(d_row.data(), n));
-        conv_dilated(ArrayRef<f64>(xv.data(), n), lo_d, step, MutArrayRef<f64>(a_row.data(), n));
+        conv_dilated(xv.as_ref(), hi_d, step, d_row.as_mut_ref());
+        conv_dilated(xv.as_ref(), lo_d, step, a_row.as_mut_ref());
         for (usize c = 0; c < n; ++c) {
-            res.swa_colmajor[c * h_rows + k] = a_row[c];
-            res.swd_colmajor[c * h_rows + k] = d_row[c];
+            res.swa[c * h_rows + k] = a_row[c];
+            res.swd[c * h_rows + k] = d_row[c];
         }
         for (usize c = 0; c < n; ++c) xv[c] = a_row[c];
     }
     return res;
 }
 
-Array<f64> modwt(ArrayRef<f64> x, i32 level, const FilterBank& fb, Allocator* alloc) {
-    Array<f64> out(alloc);
+Result<ModwtResult> modwt(ArrayRef<f64> x, i32 level, const FilterBank& fb, Allocator* alloc) {
     const usize lf = fb.lo_d.size();
-    if (level < 1 || x.empty() || lf < 2 || fb.hi_d.size() != lf) return out;
+    if (level < 1 || x.empty() || lf < 2 || fb.hi_d.size() != lf) {
+        return ErrorCode::InvalidArgument;
+    }
 
     const usize n = x.size();
     const usize lv = as<usize>(level);
+    if (lv == Limits<usize>::kMax) {
+        return ErrorCode::Overflow;
+    }
     const usize h_rows = lv + 1;
-    if (h_rows > Limits<usize>::kMax / n) return out;
+    if (h_rows > Limits<usize>::kMax / n) {
+        return ErrorCode::Overflow;
+    }
 
     ArenaTemp scratch = keel::get_scratch(alloc);
     Array<f64> h_lo(scratch.allocator());
@@ -139,28 +153,34 @@ Array<f64> modwt(ArrayRef<f64> x, i32 level, const FilterBank& fb, Allocator* al
     a.resize(n);
     for (usize i = 0; i < n; ++i) a[i] = x[i];
 
-    out.resize(h_rows * n);
+    ModwtResult res{Array<f64>(alloc), lv, n};
+    res.w.resize(h_rows * n);
     usize step_mod = 1 % n;
     for (usize k = 0; k < lv; ++k) {
         Array<f64> a_next =
-            circ_corr_back(ArrayRef<f64>(a.data(), n), ArrayRef<f64>(h_lo.data(), lf), step_mod, scratch.allocator());
+            circ_corr_back(a.as_ref(), h_lo.as_ref(), step_mod, scratch.allocator());
         Array<f64> d_next =
-            circ_corr_back(ArrayRef<f64>(a.data(), n), ArrayRef<f64>(h_hi.data(), lf), step_mod, scratch.allocator());
-        for (usize c = 0; c < n; ++c) out[c * h_rows + k] = d_next[c];
+            circ_corr_back(a.as_ref(), h_hi.as_ref(), step_mod, scratch.allocator());
+        for (usize c = 0; c < n; ++c) res.w[c * h_rows + k] = d_next[c];
         a = move(a_next);
         step_mod = add_mod(step_mod, step_mod, n);
     }
-    for (usize c = 0; c < n; ++c) out[c * h_rows + lv] = a[c];
-    return out;
+    for (usize c = 0; c < n; ++c) res.w[c * h_rows + lv] = a[c];
+    return res;
 }
 
-Array<f64> imodwt(ArrayRef<f64> w_colmajor, usize levels, usize n, const FilterBank& fb, Allocator* alloc) {
-    Array<f64> a(alloc);
+Result<Array<f64>> imodwt(MatRef<f64> w, const FilterBank& fb, Allocator* alloc) {
     const usize lf = fb.lo_d.size();
-    if (levels == 0 || levels == Limits<usize>::kMax || n == 0 || lf < 2 || fb.hi_d.size() != lf) return a;
+    if (w.empty() || w.rows() < 2 || lf < 2 || fb.hi_d.size() != lf) {
+        return ErrorCode::InvalidArgument;
+    }
 
-    const usize h_rows = levels + 1;
-    if (h_rows > Limits<usize>::kMax / n || w_colmajor.size() < h_rows * n) return a;
+    const usize h_rows = w.rows();
+    const usize levels = h_rows - 1;
+    const usize n = w.cols();
+    if (h_rows > Limits<usize>::kMax / n) {
+        return ErrorCode::Overflow;
+    }
 
     ArenaTemp scratch = keel::get_scratch(alloc);
     Array<f64> h_lo(scratch.allocator());
@@ -181,19 +201,19 @@ Array<f64> imodwt(ArrayRef<f64> w_colmajor, usize levels, usize n, const FilterB
         cur_step = add_mod(cur_step, cur_step, n);
     }
 
+    const f64* w_ptr = w.data();
+    Array<f64> a(alloc);
     a.resize(n);
-    for (usize c = 0; c < n; ++c) a[c] = w_colmajor[c * h_rows + levels];
+    for (usize c = 0; c < n; ++c) a[c] = w_ptr[c * h_rows + levels];
 
     Array<f64> d(scratch.allocator());
     d.resize(n);
     for (usize kk = levels; kk > 0; --kk) {
         const usize k = kk - 1;
         const usize step_mod = steps[k];
-        for (usize c = 0; c < n; ++c) d[c] = w_colmajor[c * h_rows + k];
-        Array<f64> lo =
-            circ_corr_fwd(ArrayRef<f64>(a.data(), n), ArrayRef<f64>(h_lo.data(), lf), step_mod, scratch.allocator());
-        Array<f64> hi =
-            circ_corr_fwd(ArrayRef<f64>(d.data(), n), ArrayRef<f64>(h_hi.data(), lf), step_mod, scratch.allocator());
+        for (usize c = 0; c < n; ++c) d[c] = w_ptr[c * h_rows + k];
+        Array<f64> lo = circ_corr_fwd(a.as_ref(), h_lo.as_ref(), step_mod, scratch.allocator());
+        Array<f64> hi = circ_corr_fwd(d.as_ref(), h_hi.as_ref(), step_mod, scratch.allocator());
         for (usize c = 0; c < n; ++c) a[c] = lo[c] + hi[c];
     }
     return a;

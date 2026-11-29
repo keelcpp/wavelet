@@ -40,18 +40,25 @@ void sort_f64(f64* data, usize n) noexcept {
 
 } // namespace
 
-void threshold_soft(ArrayRef<f64> x, MutArrayRef<f64> out, f64 t) noexcept {
-    const usize n = min(x.size(), out.size());
+Error threshold_soft(ArrayRef<f64> x, f64 t, MutArrayRef<f64> out) noexcept {
+    const usize n = x.size();
+    if (out.size() < n) {
+        return ErrorCode::InvalidArgument;
+    }
     for (usize i = 0; i < n; ++i) {
         out[i] = soft_scalar(x[i], t);
     }
+    return Error::ok();
 }
 
-void threshold_hard(ArrayRef<f64> x, MutArrayRef<f64> out, f64 t) noexcept {
-    const usize n = min(x.size(), out.size());
+Error threshold_hard(ArrayRef<f64> x, f64 t, MutArrayRef<f64> out) noexcept {
+    const usize n = x.size();
+    if (out.size() < n) {
+        return ErrorCode::InvalidArgument;
+    }
     if (is_nan(t)) {
         for (usize i = 0; i < n; ++i) out[i] = kNaN;
-        return;
+        return Error::ok();
     }
     for (usize i = 0; i < n; ++i) {
         const f64 xi = x[i];
@@ -61,6 +68,7 @@ void threshold_hard(ArrayRef<f64> x, MutArrayRef<f64> out, f64 t) noexcept {
             out[i] = (abs(xi) > t) ? xi : 0.0;
         }
     }
+    return Error::ok();
 }
 
 f64 noise_sigma_mad(ArrayRef<f64> detail, Allocator* alloc) {
@@ -78,16 +86,16 @@ f64 noise_sigma_mad(ArrayRef<f64> detail, Allocator* alloc) {
     return med / 0.6745;
 }
 
-Array<f64> denoise_visushrink(ArrayRef<f64> x, i32 level, const FilterBank& fb, Allocator* alloc) {
+Result<Array<f64>> denoise_visushrink(ArrayRef<f64> x, i32 level, const FilterBank& fb,
+                                      Allocator* alloc) {
     const usize n = x.size();
-    if (fb.lo_d.size() < 2 || fb.hi_d.size() != fb.lo_d.size() || fb.lo_r.size() < 2 ||
+    if (n == 0 || fb.lo_d.size() < 2 || fb.hi_d.size() != fb.lo_d.size() || fb.lo_r.size() < 2 ||
         fb.hi_r.size() != fb.lo_r.size()) {
-        return Array<f64>(alloc);
+        return ErrorCode::InvalidArgument;
     }
-    if (n < 2) {
+    if (n == 1) {
         Array<f64> copy(alloc);
-        copy.resize(n);
-        for (usize i = 0; i < n; ++i) copy[i] = x[i];
+        copy.push_back(x[0]);
         return copy;
     }
 
@@ -99,13 +107,10 @@ Array<f64> denoise_visushrink(ArrayRef<f64> x, i32 level, const FilterBank& fb, 
     }
 
     ArenaTemp scratch = keel::get_scratch(alloc);
-    Wavedec1Result dec = wavedec(x, use_level, fb, scratch.allocator());
-    if (dec.l.size() < as<usize>(use_level) + 2) {
-        return Array<f64>(alloc);
-    }
-    Array<f64> cd1 = detcoef(ArrayRef<f64>(dec.c.data(), dec.c.size()), ArrayRef<usize>(dec.l.data(), dec.l.size()), 1,
-                             scratch.allocator());
-    const f64 sigma = noise_sigma_mad(ArrayRef<f64>(cd1.data(), cd1.size()), scratch.allocator());
+    KEEL_TRY_ASSIGN(Wavedec1Result dec, wavedec(x, use_level, fb, scratch.allocator()));
+    KEEL_TRY_ASSIGN(Array<f64> cd1,
+                    detcoef(dec.c.as_ref(), dec.l.as_ref(), 1, scratch.allocator()));
+    const f64 sigma = noise_sigma_mad(cd1.as_ref(), scratch.allocator());
     const f64 thr = sigma * sqrt(2.0 * log(as<f64>(n)));
 
     usize off = dec.l[0];
@@ -117,7 +122,7 @@ Array<f64> denoise_visushrink(ArrayRef<f64> x, i32 level, const FilterBank& fb, 
         off += d_len;
     }
 
-    return waverec(ArrayRef<f64>(dec.c.data(), dec.c.size()), ArrayRef<usize>(dec.l.data(), dec.l.size()), fb, alloc);
+    return waverec(dec.c.as_ref(), dec.l.as_ref(), fb, alloc);
 }
 
 f64 entropy(ArrayRef<f64> x, EntropyKind kind, f64 param) noexcept {

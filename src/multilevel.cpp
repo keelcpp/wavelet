@@ -39,23 +39,23 @@ Array<f64> conv_full_1d(ArrayRef<f64> a, ArrayRef<f64> b, Allocator* alloc) {
 
 } // namespace
 
-bool wenergy(ArrayRef<f64> c, ArrayRef<usize> l, f64& ea_out, MutArrayRef<f64> ed_out) noexcept {
+Result<f64> wenergy(ArrayRef<f64> c, ArrayRef<usize> l, MutArrayRef<f64> ed_out) noexcept {
     if (l.size() < 3) {
-        return false;
+        return ErrorCode::InvalidArgument;
     }
     const usize n_lev = l.size() - 2;
     if (ed_out.size() < n_lev) {
-        return false;
+        return ErrorCode::InvalidArgument;
     }
 
     usize expected_c = l[0];
     if (expected_c > c.size()) {
-        return false;
+        return ErrorCode::InvalidArgument;
     }
     for (usize k = 0; k < n_lev; ++k) {
         const usize len = l[1 + k];
         if (len > c.size() - expected_c) {
-            return false;
+            return ErrorCode::InvalidArgument;
         }
         expected_c += len;
     }
@@ -64,18 +64,16 @@ bool wenergy(ArrayRef<f64> c, ArrayRef<usize> l, f64& ea_out, MutArrayRef<f64> e
     f64 max_abs = 0.0;
     for (usize i = 0; i < expected_c; ++i) {
         if (keel::is_nan(c[i])) {
-            ea_out = kNaN;
             for (usize k = 0; k < n_lev; ++k) ed_out[k] = kNaN;
-            return true;
+            return kNaN;
         }
         const f64 a = keel::abs(c[i]);
         if (a > max_abs) max_abs = a;
     }
 
     if (max_abs == 0.0) {
-        ea_out = 0.0;
         for (usize k = 0; k < n_lev; ++k) ed_out[k] = 0.0;
-        return true;
+        return 0.0;
     }
 
     const bool has_inf = keel::is_inf(max_abs);
@@ -108,19 +106,19 @@ bool wenergy(ArrayRef<f64> c, ArrayRef<usize> l, f64& ea_out, MutArrayRef<f64> e
     }
 
     const f64 scale = (total > 0.0) ? (100.0 / total) : 0.0;
-    ea_out = ea_raw * scale;
+    const f64 ea = ea_raw * scale;
     for (usize k = 0; k < n_lev; ++k) {
         ed_out[k] *= scale;
     }
-    return true;
+    return ea;
 }
 
-Array<f64> upcoef(bool is_detail, ArrayRef<f64> x, const FilterBank& fb, i32 level, i64 target_len,
-                  Allocator* alloc) {
-    Array<f64> y(alloc);
-    if (level < 0 || x.empty() || fb.lo_r.empty() || fb.hi_r.empty()) {
-        return y;
+Result<Array<f64>> upcoef(bool is_detail, ArrayRef<f64> x, const FilterBank& fb, i32 level,
+                          i64 target_len, Allocator* alloc) {
+    if (level < 0 || x.empty() || fb.lo_r.empty() || fb.hi_r.empty() || target_len == 0) {
+        return ErrorCode::InvalidArgument;
     }
+    Array<f64> y(alloc);
     if (level == 0) {
         y.resize(x.size());
         for (usize i = 0; i < x.size(); ++i) {
@@ -135,10 +133,9 @@ Array<f64> upcoef(bool is_detail, ArrayRef<f64> x, const FilterBank& fb, i32 lev
         }
         for (i32 i = 0; i < level; ++i) {
             const ArrayRef<f64> filt =
-                (i == 0 && is_detail) ? ArrayRef<f64>(fb.hi_r.data(), fb.hi_r.size())
-                                      : ArrayRef<f64>(fb.lo_r.data(), fb.lo_r.size());
+                (i == 0 && is_detail) ? fb.hi_r.as_ref() : fb.lo_r.as_ref();
             if (cur.size() > Limits<usize>::kMax / 2) {
-                return Array<f64>(alloc);
+                return ErrorCode::Overflow;
             }
             Array<f64> up(scratch.allocator());
             up.resize(2 * cur.size() - 1);
@@ -149,9 +146,9 @@ Array<f64> upcoef(bool is_detail, ArrayRef<f64> x, const FilterBank& fb, i32 lev
                 up[2 * k] = cur[k];
             }
             Allocator* step_alloc = (i + 1 == level && target_len < 0) ? alloc : scratch.allocator();
-            cur = conv_full_1d(ArrayRef<f64>(up.data(), up.size()), filt, step_alloc);
+            cur = conv_full_1d(up.as_ref(), filt, step_alloc);
             if (cur.empty()) {
-                return Array<f64>(alloc);
+                return ErrorCode::Overflow;
             }
         }
         if (target_len < 0) {
@@ -173,7 +170,7 @@ Array<f64> upcoef(bool is_detail, ArrayRef<f64> x, const FilterBank& fb, i32 lev
         return y;
     }
 
-    if (target_len >= 0 && as<usize>(target_len) < y.size()) {
+    if (target_len > 0 && as<usize>(target_len) < y.size()) {
         const usize keep = as<usize>(target_len);
         const usize start = (y.size() - keep) / 2;
         Array<f64> cropped(alloc);
@@ -186,32 +183,32 @@ Array<f64> upcoef(bool is_detail, ArrayRef<f64> x, const FilterBank& fb, i32 lev
     return y;
 }
 
-Array<f64> wrcoef(bool is_detail, ArrayRef<f64> c, ArrayRef<usize> l, ArrayRef<f64> lo_r, ArrayRef<f64> hi_r,
-                  i32 level, Allocator* alloc) {
-    Array<f64> out(alloc);
-    if (l.size() < 3 || l.size() > as<usize>(Limits<i32>::kMax) || lo_r.size() < 2 || hi_r.size() != lo_r.size()) {
-        return out;
+Result<Array<f64>> wrcoef(bool is_detail, ArrayRef<f64> c, ArrayRef<usize> l, ArrayRef<f64> lo_r,
+                          ArrayRef<f64> hi_r, i32 level, Allocator* alloc) {
+    if (l.size() < 3 || l.size() > as<usize>(Limits<i32>::kMax) || lo_r.size() < 2 ||
+        hi_r.size() != lo_r.size()) {
+        return ErrorCode::InvalidArgument;
     }
     const i32 n_max = as<i32>(l.size()) - 2;
     const i32 eff_n = (level == -1) ? n_max : level;
     if (!is_detail) {
         if (eff_n < 0 || eff_n > n_max) {
-            return out;
+            return ErrorCode::InvalidArgument;
         }
     } else {
         if (eff_n < 1 || eff_n > n_max) {
-            return out;
+            return ErrorCode::InvalidArgument;
         }
     }
 
     usize expected_c = l[0];
     if (expected_c > c.size()) {
-        return out;
+        return ErrorCode::InvalidArgument;
     }
     for (i32 k = 0; k < n_max; ++k) {
         const usize step_len = l[1 + as<usize>(k)];
         if (step_len > c.size() - expected_c) {
-            return out;
+            return ErrorCode::InvalidArgument;
         }
         expected_c += step_len;
     }
@@ -257,7 +254,7 @@ Array<f64> wrcoef(bool is_detail, ArrayRef<f64> c, ArrayRef<usize> l, ArrayRef<f
         }
     }
 
-    return appcoef(ArrayRef<f64>(cv.data(), cv.size()), l, lo_r, hi_r, 0, alloc);
+    return appcoef(cv.as_ref(), l, lo_r, hi_r, 0, alloc);
 }
 
 usize wmaxlev(usize signal_len, usize filter_len) noexcept {
@@ -273,13 +270,15 @@ usize wmaxlev(usize signal_len, usize filter_len) noexcept {
     return lev;
 }
 
-Wavedec2Result wavedec2(ArrayRef<f64> x_colmajor, usize rows, usize cols, i32 level, const FilterBank& fb,
-                        Allocator* alloc) {
-    Wavedec2Result res{Array<f64>(alloc), Array<usize>(alloc), Array<usize>(alloc)};
+Result<Wavedec2Result> wavedec2(MatRef<f64> x, i32 level, const FilterBank& fb, Allocator* alloc) {
+    if (level < 1 || x.empty() || fb.lo_d.size() < 2 || fb.hi_d.size() != fb.lo_d.size()) {
+        return ErrorCode::InvalidArgument;
+    }
+    const usize rows = x.rows();
+    const usize cols = x.cols();
     usize total_in = 0;
-    if (level < 1 || rows == 0 || cols == 0 || mul_overflow(rows, cols, total_in) || x_colmajor.size() < total_in ||
-        fb.lo_d.size() < 2 || fb.hi_d.size() != fb.lo_d.size()) {
-        return res;
+    if (mul_overflow(rows, cols, total_in)) {
+        return ErrorCode::Overflow;
     }
 
     const usize lv = as<usize>(level);
@@ -294,35 +293,36 @@ Wavedec2Result wavedec2(ArrayRef<f64> x_colmajor, usize rows, usize cols, i32 le
     ds.reserve(lv);
 
     Array<f64> running(total_in, scratch.allocator());
+    const f64* x_ptr = x.data();
     for (usize i = 0; i < total_in; ++i) {
-        running[i] = x_colmajor[i];
+        running[i] = x_ptr[i];
     }
     usize cur_r = rows;
     usize cur_c = cols;
 
     for (usize k = 0; k < lv; ++k) {
-        Dwt2Result step = dwt2(ArrayRef<f64>(running.data(), running.size()), cur_r, cur_c, fb, scratch.allocator());
-        if (step.out_rows == 0 || step.out_cols == 0) {
-            return res;
-        }
-        det_r[k] = step.out_rows;
-        det_c[k] = step.out_cols;
+        KEEL_TRY_ASSIGN(Dwt2Result step,
+                        dwt2(MatRef<f64>(running.as_ref(), cur_r, cur_c), fb, scratch.allocator()));
+        det_r[k] = step.rows;
+        det_c[k] = step.cols;
         hs.push_back(move(step.ch));
         vs.push_back(move(step.cv));
         ds.push_back(move(step.cd));
         running = move(step.ca);
-        cur_r = step.out_rows;
-        cur_c = step.out_cols;
+        cur_r = step.rows;
+        cur_c = step.cols;
     }
 
     usize total_c = running.size();
     for (usize k = 0; k < lv; ++k) {
         const usize band_sum = hs[k].size();
         if (band_sum > Limits<usize>::kMax / 3 || 3 * band_sum > Limits<usize>::kMax - total_c) {
-            return res;
+            return ErrorCode::Overflow;
         }
         total_c += 3 * band_sum;
     }
+
+    Wavedec2Result res{Array<f64>(alloc), Array<usize>(alloc), Array<usize>(alloc)};
     res.c.reserve(total_c);
     for (usize i = 0; i < running.size(); ++i) {
         res.c.push_back(running[i]);
@@ -347,34 +347,33 @@ Wavedec2Result wavedec2(ArrayRef<f64> x_colmajor, usize rows, usize cols, i32 le
     return res;
 }
 
-Idwt2Result appcoef2(ArrayRef<f64> c, ArrayRef<usize> s_rows, ArrayRef<usize> s_cols, const FilterBank& fb,
-                     i32 level, Allocator* alloc) {
-    Idwt2Result res{Array<f64>(alloc), 0, 0};
-    if (s_rows.size() < 3 || s_cols.size() != s_rows.size() || s_rows.size() > as<usize>(Limits<i32>::kMax)) {
-        return res;
+Result<Idwt2Result> appcoef2(ArrayRef<f64> c, ArrayRef<usize> s_rows, ArrayRef<usize> s_cols,
+                             const FilterBank& fb, i32 level, Allocator* alloc) {
+    if (s_rows.size() < 3 || s_cols.size() != s_rows.size() ||
+        s_rows.size() > as<usize>(Limits<i32>::kMax)) {
+        return ErrorCode::InvalidArgument;
     }
     const i32 n_max = as<i32>(s_rows.size()) - 2;
     const i32 target = (level < 0) ? n_max : level;
     if (target < 0 || target > n_max) {
-        return res;
+        return ErrorCode::InvalidArgument;
     }
     if (target < n_max && (fb.lo_r.size() < 2 || fb.hi_r.size() != fb.lo_r.size())) {
-        return res;
+        return ErrorCode::InvalidArgument;
     }
 
     const usize ar = s_rows[0];
     const usize ac = s_cols[0];
     usize an = 0;
     if (ar == 0 || ac == 0 || mul_overflow(ar, ac, an) || an > c.size()) {
-        return res;
+        return ErrorCode::InvalidArgument;
     }
     if (target == n_max) {
+        Idwt2Result res{Array<f64>(alloc), ar, ac};
         res.out.resize(an);
         for (usize i = 0; i < an; ++i) {
             res.out[i] = c[i];
         }
-        res.rows = ar;
-        res.cols = ac;
         return res;
     }
 
@@ -393,13 +392,14 @@ Idwt2Result appcoef2(ArrayRef<f64> c, ArrayRef<usize> s_rows, ArrayRef<usize> s_
         const usize dc = s_cols[s_idx];
         usize dn = 0;
         usize three_dn = 0;
-        if (dr != cur_r || dc != cur_c || mul_overflow(dr, dc, dn) || mul_overflow(as<usize>(3), dn, three_dn) ||
-            three_dn > c.size() - off) {
-            return res;
+        if (dr != cur_r || dc != cur_c || mul_overflow(dr, dc, dn) ||
+            mul_overflow(as<usize>(3), dn, three_dn) || three_dn > c.size() - off) {
+            return ErrorCode::InvalidArgument;
         }
-        const ArrayRef<f64> ch(c.data() + off, dn);
-        const ArrayRef<f64> cv(c.data() + off + dn, dn);
-        const ArrayRef<f64> cd(c.data() + off + 2 * dn, dn);
+        const MatRef<f64> ca_m(running.as_ref(), cur_r, cur_c);
+        const MatRef<f64> ch_m(ArrayRef<f64>(c.data() + off, dn), dr, dc);
+        const MatRef<f64> cv_m(ArrayRef<f64>(c.data() + off + dn, dn), dr, dc);
+        const MatRef<f64> cd_m(ArrayRef<f64>(c.data() + off + 2 * dn, dn), dr, dc);
         off += three_dn;
 
         const i32 next_lev = lev - 1;
@@ -407,56 +407,51 @@ Idwt2Result appcoef2(ArrayRef<f64> c, ArrayRef<usize> s_rows, ArrayRef<usize> s_
             (next_lev == 0) ? as<usize>(n_max + 1) : as<usize>(n_max - next_lev + 1);
         const usize tgt_r = s_rows[tgt_idx];
         const usize tgt_c = s_cols[tgt_idx];
-        if (tgt_r > as<usize>(Limits<i64>::kMax) || tgt_c > as<usize>(Limits<i64>::kMax)) {
-            return res;
+        if (tgt_r == 0 || tgt_c == 0 || tgt_r > as<usize>(Limits<i64>::kMax) ||
+            tgt_c > as<usize>(Limits<i64>::kMax)) {
+            return ErrorCode::InvalidArgument;
         }
 
-        Idwt2Result step = idwt2(ArrayRef<f64>(running.data(), running.size()), ch, cv, cd, cur_r, cur_c, fb,
-                                 as<i64>(tgt_r), as<i64>(tgt_c),
-                                 (next_lev == target) ? alloc : scratch.allocator());
-        if (step.rows == 0 || step.cols == 0) {
-            return res;
-        }
+        KEEL_TRY_ASSIGN(Idwt2Result step,
+                        idwt2(ca_m, ch_m, cv_m, cd_m, fb, as<i64>(tgt_r), as<i64>(tgt_c),
+                              (next_lev == target) ? alloc : scratch.allocator()));
         running = move(step.out);
         cur_r = step.rows;
         cur_c = step.cols;
     }
 
-    res.out = move(running);
-    res.rows = cur_r;
-    res.cols = cur_c;
+    Idwt2Result res{move(running), cur_r, cur_c};
     return res;
 }
 
-Idwt2Result waverec2(ArrayRef<f64> c, ArrayRef<usize> s_rows, ArrayRef<usize> s_cols, const FilterBank& fb,
-                     Allocator* alloc) {
+Result<Idwt2Result> waverec2(ArrayRef<f64> c, ArrayRef<usize> s_rows, ArrayRef<usize> s_cols,
+                             const FilterBank& fb, Allocator* alloc) {
     return appcoef2(c, s_rows, s_cols, fb, 0, alloc);
 }
 
-Idwt2Result detcoef2(Detail2D kind, ArrayRef<f64> c, ArrayRef<usize> s_rows, ArrayRef<usize> s_cols, i32 level,
-                     Allocator* alloc) {
-    Idwt2Result res{Array<f64>(alloc), 0, 0};
+Result<Idwt2Result> detcoef2(Detail2D kind, ArrayRef<f64> c, ArrayRef<usize> s_rows,
+                             ArrayRef<usize> s_cols, i32 level, Allocator* alloc) {
     const usize kind_idx = as<usize>(kind);
     if (kind_idx > 2 || s_rows.size() < 3 || s_cols.size() != s_rows.size() ||
         s_rows.size() > as<usize>(Limits<i32>::kMax)) {
-        return res;
+        return ErrorCode::InvalidArgument;
     }
     const i32 n_max = as<i32>(s_rows.size()) - 2;
     if (level < 1 || level > n_max) {
-        return res;
+        return ErrorCode::InvalidArgument;
     }
 
     usize off = 0;
     if (mul_overflow(s_rows[0], s_cols[0], off) || off > c.size()) {
-        return res;
+        return ErrorCode::InvalidArgument;
     }
     for (i32 lev = n_max; lev > level; --lev) {
         const usize idx = as<usize>(n_max - lev + 1);
         usize bn = 0;
         usize three_bn = 0;
-        if (mul_overflow(s_rows[idx], s_cols[idx], bn) || mul_overflow(as<usize>(3), bn, three_bn) ||
-            three_bn > c.size() - off) {
-            return res;
+        if (mul_overflow(s_rows[idx], s_cols[idx], bn) ||
+            mul_overflow(as<usize>(3), bn, three_bn) || three_bn > c.size() - off) {
+            return ErrorCode::InvalidArgument;
         }
         off += three_bn;
     }
@@ -466,20 +461,20 @@ Idwt2Result detcoef2(Detail2D kind, ArrayRef<f64> c, ArrayRef<usize> s_rows, Arr
     const usize dc = s_cols[idx];
     usize dn = 0;
     usize kind_off = 0;
-    if (mul_overflow(dr, dc, dn) || mul_overflow(kind_idx, dn, kind_off) || kind_off > c.size() - off) {
-        return res;
+    if (dr == 0 || dc == 0 || mul_overflow(dr, dc, dn) || mul_overflow(kind_idx, dn, kind_off) ||
+        kind_off > c.size() - off) {
+        return ErrorCode::InvalidArgument;
     }
     off += kind_off;
     if (dn > c.size() - off) {
-        return res;
+        return ErrorCode::InvalidArgument;
     }
 
+    Idwt2Result res{Array<f64>(alloc), dr, dc};
     res.out.resize(dn);
     for (usize i = 0; i < dn; ++i) {
         res.out[i] = c[off + i];
     }
-    res.rows = dr;
-    res.cols = dc;
     return res;
 }
 
@@ -492,10 +487,18 @@ i32 haar_max_level(usize n) noexcept {
     return k;
 }
 
-void haar_step(ArrayRef<f64> x, MutArrayRef<f64> a_out, MutArrayRef<f64> d_out, bool integer_lifting) noexcept {
+Error haar_step(ArrayRef<f64> x, MutArrayRef<f64> a_out, MutArrayRef<f64> d_out) noexcept {
+    return haar_step(x, false, a_out, d_out);
+}
+
+Error haar_step(ArrayRef<f64> x, bool integer_lifting, MutArrayRef<f64> a_out,
+                MutArrayRef<f64> d_out) noexcept {
+    if ((x.size() & 1u) != 0u) {
+        return ErrorCode::InvalidArgument;
+    }
     const usize h = x.size() / 2;
     if (a_out.size() < h || d_out.size() < h) {
-        return;
+        return ErrorCode::InvalidArgument;
     }
     if (integer_lifting) {
         for (usize i = 0; i < h; ++i) {
@@ -513,12 +516,16 @@ void haar_step(ArrayRef<f64> x, MutArrayRef<f64> a_out, MutArrayRef<f64> d_out, 
             d_out[i] = (x1 - x0) * kInvSqrt2;
         }
     }
+    return Error::ok();
 }
 
-void haar_step_c64(ArrayRef<c64> x, MutArrayRef<c64> a_out, MutArrayRef<c64> d_out) noexcept {
+Error haar_step(ArrayRef<c64> x, MutArrayRef<c64> a_out, MutArrayRef<c64> d_out) noexcept {
+    if ((x.size() & 1u) != 0u) {
+        return ErrorCode::InvalidArgument;
+    }
     const usize h = x.size() / 2;
     if (a_out.size() < h || d_out.size() < h) {
-        return;
+        return ErrorCode::InvalidArgument;
     }
     for (usize i = 0; i < h; ++i) {
         const c64 x0 = x[2 * i];
@@ -526,12 +533,18 @@ void haar_step_c64(ArrayRef<c64> x, MutArrayRef<c64> a_out, MutArrayRef<c64> d_o
         a_out[i] = (x0 + x1) * kInvSqrt2;
         d_out[i] = (x1 - x0) * kInvSqrt2;
     }
+    return Error::ok();
 }
 
-void ihaar_step(ArrayRef<f64> a, ArrayRef<f64> d, MutArrayRef<f64> x_out, bool integer_lifting) noexcept {
-    const usize h = (a.size() < d.size()) ? a.size() : d.size();
-    if (h > Limits<usize>::kMax / 2 || x_out.size() < 2 * h) {
-        return;
+Error ihaar_step(ArrayRef<f64> a, ArrayRef<f64> d, MutArrayRef<f64> x_out) noexcept {
+    return ihaar_step(a, d, false, x_out);
+}
+
+Error ihaar_step(ArrayRef<f64> a, ArrayRef<f64> d, bool integer_lifting,
+                 MutArrayRef<f64> x_out) noexcept {
+    const usize h = a.size();
+    if (d.size() != h || h > Limits<usize>::kMax / 2 || x_out.size() < 2 * h) {
+        return ErrorCode::InvalidArgument;
     }
     if (integer_lifting) {
         for (usize i = 0; i < h; ++i) {
@@ -549,12 +562,13 @@ void ihaar_step(ArrayRef<f64> a, ArrayRef<f64> d, MutArrayRef<f64> x_out, bool i
             x_out[2 * i + 1] = (ai + di) * kInvSqrt2;
         }
     }
+    return Error::ok();
 }
 
-void ihaar_step_c64(ArrayRef<c64> a, ArrayRef<f64> d, MutArrayRef<c64> x_out) noexcept {
-    const usize h = (a.size() < d.size()) ? a.size() : d.size();
-    if (h > Limits<usize>::kMax / 2 || x_out.size() < 2 * h) {
-        return;
+Error ihaar_step(ArrayRef<c64> a, ArrayRef<f64> d, MutArrayRef<c64> x_out) noexcept {
+    const usize h = a.size();
+    if (d.size() != h || h > Limits<usize>::kMax / 2 || x_out.size() < 2 * h) {
+        return ErrorCode::InvalidArgument;
     }
     for (usize i = 0; i < h; ++i) {
         const c64 ai = a[i];
@@ -562,12 +576,13 @@ void ihaar_step_c64(ArrayRef<c64> a, ArrayRef<f64> d, MutArrayRef<c64> x_out) no
         x_out[2 * i] = (ai - di) * kInvSqrt2;
         x_out[2 * i + 1] = (ai + di) * kInvSqrt2;
     }
+    return Error::ok();
 }
 
-void ihaar_step_c64(ArrayRef<c64> a, ArrayRef<c64> d, MutArrayRef<c64> x_out) noexcept {
-    const usize h = (a.size() < d.size()) ? a.size() : d.size();
-    if (h > Limits<usize>::kMax / 2 || x_out.size() < 2 * h) {
-        return;
+Error ihaar_step(ArrayRef<c64> a, ArrayRef<c64> d, MutArrayRef<c64> x_out) noexcept {
+    const usize h = a.size();
+    if (d.size() != h || h > Limits<usize>::kMax / 2 || x_out.size() < 2 * h) {
+        return ErrorCode::InvalidArgument;
     }
     for (usize i = 0; i < h; ++i) {
         const c64 ai = a[i];
@@ -575,28 +590,41 @@ void ihaar_step_c64(ArrayRef<c64> a, ArrayRef<c64> d, MutArrayRef<c64> x_out) no
         x_out[2 * i] = (ai - di) * kInvSqrt2;
         x_out[2 * i + 1] = (ai + di) * kInvSqrt2;
     }
+    return Error::ok();
 }
 
-void dyaddown_1d(ArrayRef<f64> x, MutArrayRef<f64> out, bool keep_odd) noexcept {
+Error dyaddown_1d(ArrayRef<f64> x, MutArrayRef<f64> out) noexcept {
+    return dyaddown_1d(x, false, out);
+}
+
+Error dyaddown_1d(ArrayRef<f64> x, bool keep_odd, MutArrayRef<f64> out) noexcept {
     const usize n = x.size();
     const usize out_n = keep_odd ? (n / 2 + (n & 1u)) : (n / 2);
     if (out.size() < out_n) {
-        return;
+        return ErrorCode::InvalidArgument;
     }
     const usize start = keep_odd ? 0 : 1;
     for (usize k = 0; k < out_n; ++k) {
         out[k] = x[start + 2 * k];
     }
+    return Error::ok();
 }
 
-void dyadup_1d(ArrayRef<f64> x, MutArrayRef<f64> out, bool pad_ends) noexcept {
+Error dyadup_1d(ArrayRef<f64> x, MutArrayRef<f64> out) noexcept {
+    return dyadup_1d(x, false, out);
+}
+
+Error dyadup_1d(ArrayRef<f64> x, bool pad_ends, MutArrayRef<f64> out) noexcept {
     const usize n = x.size();
-    if (n == 0 || n > (Limits<usize>::kMax - 1) / 2) {
-        return;
+    if (n == 0) {
+        return ErrorCode::InvalidArgument;
+    }
+    if (n > (Limits<usize>::kMax - 1) / 2) {
+        return ErrorCode::Overflow;
     }
     const usize out_n = pad_ends ? (2 * n + 1) : (2 * n - 1);
     if (out.size() < out_n) {
-        return;
+        return ErrorCode::InvalidArgument;
     }
     // Reverse iteration preserves x even when out aliases x in-place.
     if (pad_ends) {
@@ -617,6 +645,7 @@ void dyadup_1d(ArrayRef<f64> x, MutArrayRef<f64> out, bool pad_ends) noexcept {
             }
         }
     }
+    return Error::ok();
 }
 
 } // namespace keel::wavelet

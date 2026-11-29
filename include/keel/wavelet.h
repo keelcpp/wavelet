@@ -3,9 +3,12 @@
 #include "keel/array.h"
 #include "keel/complex.h"
 #include "keel/core.h"
+#include "keel/error.h"
 #include "keel/math.h"
+#include "keel/md_ref.h"
 #include "keel/memory.h"
 #include "keel/ref.h"
+#include "keel/result.h"
 #include "keel/string.h"
 
 namespace keel::wavelet {
@@ -22,15 +25,16 @@ struct FilterBank {
 };
 
 /// Look up a built-in orthogonal or biorthogonal wavelet filter bank by name.
-/// Returns `true` if found, `false` otherwise.
-[[nodiscard]] bool lookup_filters(StringRef name, FilterBank& out, Allocator* alloc = nullptr);
+[[nodiscard]] Result<FilterBank> lookup_filters(StringRef name, Allocator* alloc = nullptr);
 
 /// Construct an orthogonal filter quadruple [Lo_D, Hi_D, Lo_R, Hi_R] from a
-/// unit-sum scaling filter `scaling_w`.
-[[nodiscard]] FilterBank orthfilt(ArrayRef<f64> scaling_w, Allocator* alloc = nullptr);
+/// non-empty scaling filter `scaling_w` with finite non-zero sum.
+[[nodiscard]] Result<FilterBank> orthfilt(ArrayRef<f64> scaling_w, Allocator* alloc = nullptr);
 
 /// Quadrature mirror filter: `out[k] = (-1)^(k + parity) * x[N - 1 - k]`.
-void qmf(ArrayRef<f64> x, MutArrayRef<f64> out, i32 parity = 0) noexcept;
+/// Supports in-place aliasing (`out` == `x`).
+[[nodiscard]] Error qmf(ArrayRef<f64> x, MutArrayRef<f64> out) noexcept;
+[[nodiscard]] Error qmf(ArrayRef<f64> x, i32 parity, MutArrayRef<f64> out) noexcept;
 
 // ============================================================================
 // 1D Single-Level & Multilevel DWT (symmetric boundary extension)
@@ -41,87 +45,120 @@ struct Dwt1Result {
     Array<f64> cd; ///< Detail coefficients
 };
 
-[[nodiscard]] Dwt1Result dwt(ArrayRef<f64> x, ArrayRef<f64> lo_d, ArrayRef<f64> hi_d, Allocator* alloc = nullptr);
+[[nodiscard]] Result<Dwt1Result> dwt(ArrayRef<f64> x, ArrayRef<f64> lo_d, ArrayRef<f64> hi_d,
+                                     Allocator* alloc = nullptr);
 
-[[nodiscard]] Array<f64> idwt(ArrayRef<f64> ca, ArrayRef<f64> cd, ArrayRef<f64> lo_r, ArrayRef<f64> hi_r,
-                              i64 target_len = -1, Allocator* alloc = nullptr);
+[[nodiscard]] Result<Array<f64>> idwt(ArrayRef<f64> ca, ArrayRef<f64> cd, ArrayRef<f64> lo_r,
+                                      ArrayRef<f64> hi_r, i64 target_len = -1,
+                                      Allocator* alloc = nullptr);
 
 struct Wavedec1Result {
     Array<f64> c;   ///< Packed [cA_n, cD_n, cD_{n-1}, ..., cD_1]
     Array<usize> l; ///< Bookkeeping lengths [|cA_n|, |cD_n|, ..., |cD_1|, |x|]
 };
 
-[[nodiscard]] Wavedec1Result wavedec(ArrayRef<f64> x, i32 level, const FilterBank& fb, Allocator* alloc = nullptr);
+[[nodiscard]] Result<Wavedec1Result> wavedec(ArrayRef<f64> x, i32 level, const FilterBank& fb,
+                                             Allocator* alloc = nullptr);
 
-[[nodiscard]] Array<f64> waverec(ArrayRef<f64> c, ArrayRef<usize> l, const FilterBank& fb, Allocator* alloc = nullptr);
+[[nodiscard]] Result<Array<f64>> waverec(ArrayRef<f64> c, ArrayRef<usize> l, const FilterBank& fb,
+                                         Allocator* alloc = nullptr);
 
-[[nodiscard]] Array<f64> appcoef(ArrayRef<f64> c, ArrayRef<usize> l, ArrayRef<f64> lo_r, ArrayRef<f64> hi_r,
-                                 i32 level, Allocator* alloc = nullptr);
+[[nodiscard]] Result<Array<f64>> appcoef(ArrayRef<f64> c, ArrayRef<usize> l, ArrayRef<f64> lo_r,
+                                         ArrayRef<f64> hi_r, i32 level = -1,
+                                         Allocator* alloc = nullptr);
 
-[[nodiscard]] Array<f64> detcoef(ArrayRef<f64> c, ArrayRef<usize> l, i32 level, Allocator* alloc = nullptr);
+[[nodiscard]] Result<Array<f64>> detcoef(ArrayRef<f64> c, ArrayRef<usize> l, i32 level,
+                                         Allocator* alloc = nullptr);
 
 // ============================================================================
 // 2D Separable DWT / IDWT (column-major matrices)
 // ============================================================================
 
 struct Dwt2Result {
-    Array<f64> ca; ///< LL (out_rows x out_cols, column-major)
+    Array<f64> ca; ///< LL (rows x cols, column-major)
     Array<f64> ch; ///< LH horizontal detail
     Array<f64> cv; ///< HL vertical detail
     Array<f64> cd; ///< HH diagonal detail
-    usize out_rows = 0;
-    usize out_cols = 0;
+    usize rows = 0;
+    usize cols = 0;
+
+    [[nodiscard]] MatRef<f64> ca_view() const noexcept { return MatRef<f64>(ca.as_ref(), rows, cols); }
+    [[nodiscard]] MatRef<f64> ch_view() const noexcept { return MatRef<f64>(ch.as_ref(), rows, cols); }
+    [[nodiscard]] MatRef<f64> cv_view() const noexcept { return MatRef<f64>(cv.as_ref(), rows, cols); }
+    [[nodiscard]] MatRef<f64> cd_view() const noexcept { return MatRef<f64>(cd.as_ref(), rows, cols); }
 };
 
-[[nodiscard]] Dwt2Result dwt2(ArrayRef<f64> x_colmajor, usize rows, usize cols, const FilterBank& fb,
-                              Allocator* alloc = nullptr);
+[[nodiscard]] Result<Dwt2Result> dwt2(MatRef<f64> x, const FilterBank& fb,
+                                      Allocator* alloc = nullptr);
 
 struct Idwt2Result {
     Array<f64> out; ///< Column-major matrix (rows x cols)
     usize rows = 0;
     usize cols = 0;
+
+    [[nodiscard]] MatRef<f64> view() const noexcept { return MatRef<f64>(out.as_ref(), rows, cols); }
 };
 
-[[nodiscard]] Idwt2Result idwt2(ArrayRef<f64> ca, ArrayRef<f64> ch, ArrayRef<f64> cv, ArrayRef<f64> cd, usize rows,
-                                usize cols, const FilterBank& fb, i64 target_rows = -1, i64 target_cols = -1,
-                                Allocator* alloc = nullptr);
+[[nodiscard]] Result<Idwt2Result> idwt2(MatRef<f64> ca, MatRef<f64> ch, MatRef<f64> cv,
+                                        MatRef<f64> cd, const FilterBank& fb,
+                                        i64 target_rows = -1, i64 target_cols = -1,
+                                        Allocator* alloc = nullptr);
 
 // ============================================================================
 // Undecimated Transforms: SWT & MODWT (column-major)
 // ============================================================================
 
 struct SwtResult {
-    Array<f64> swa_colmajor; ///< Approximations (levels x length, column-major)
-    Array<f64> swd_colmajor; ///< Details (levels x length, column-major)
+    Array<f64> swa; ///< Approximations (levels x length, column-major)
+    Array<f64> swd; ///< Details (levels x length, column-major)
     usize levels = 0;
     usize length = 0;
+
+    [[nodiscard]] MatRef<f64> swa_view() const noexcept {
+        return MatRef<f64>(swa.as_ref(), levels, length);
+    }
+    [[nodiscard]] MatRef<f64> swd_view() const noexcept {
+        return MatRef<f64>(swd.as_ref(), levels, length);
+    }
 };
 
 /// Stationary (a trous) wavelet transform. Signal length must be divisible by 2^level.
-[[nodiscard]] SwtResult swt_ad(ArrayRef<f64> x, i32 level, ArrayRef<f64> lo_d, ArrayRef<f64> hi_d,
-                               Allocator* alloc = nullptr);
+[[nodiscard]] Result<SwtResult> swt_ad(ArrayRef<f64> x, i32 level, ArrayRef<f64> lo_d,
+                                       ArrayRef<f64> hi_d, Allocator* alloc = nullptr);
 
-/// Maximal-overlap DWT (MODWT), column-major (level + 1) x N:
-/// rows 0..level-1 = wavelet bands W_1..W_level, row level = scaling band V_level.
-[[nodiscard]] Array<f64> modwt(ArrayRef<f64> x, i32 level, const FilterBank& fb, Allocator* alloc = nullptr);
+struct ModwtResult {
+    Array<f64> w; ///< Column-major ((levels + 1) x length)
+    usize levels = 0;
+    usize length = 0;
 
-/// Inverse MODWT from column-major (levels + 1) x n matrix `w_colmajor`.
-[[nodiscard]] Array<f64> imodwt(ArrayRef<f64> w_colmajor, usize levels, usize n, const FilterBank& fb,
-                                Allocator* alloc = nullptr);
+    [[nodiscard]] MatRef<f64> view() const noexcept {
+        return MatRef<f64>(w.as_ref(), levels + 1, length);
+    }
+};
+
+/// Maximal-overlap DWT (MODWT), column-major `(level + 1) x N`:
+/// rows `0..level-1` = wavelet bands `W_1..W_level`, row `level` = scaling band `V_level`.
+[[nodiscard]] Result<ModwtResult> modwt(ArrayRef<f64> x, i32 level, const FilterBank& fb,
+                                        Allocator* alloc = nullptr);
+
+/// Inverse MODWT from column-major `(levels + 1) x N` matrix `w`.
+[[nodiscard]] Result<Array<f64>> imodwt(MatRef<f64> w, const FilterBank& fb,
+                                        Allocator* alloc = nullptr);
 
 // ============================================================================
 // Thresholding, Noise Estimation, Denoising & Entropy
 // ============================================================================
 
-void threshold_soft(ArrayRef<f64> x, MutArrayRef<f64> out, f64 t) noexcept;
-void threshold_hard(ArrayRef<f64> x, MutArrayRef<f64> out, f64 t) noexcept;
+[[nodiscard]] Error threshold_soft(ArrayRef<f64> x, f64 t, MutArrayRef<f64> out) noexcept;
+[[nodiscard]] Error threshold_hard(ArrayRef<f64> x, f64 t, MutArrayRef<f64> out) noexcept;
 
 /// Robust noise standard deviation estimate: median(|detail|) / 0.6745.
 [[nodiscard]] f64 noise_sigma_mad(ArrayRef<f64> detail, Allocator* alloc = nullptr);
 
 /// Universal-threshold (VisuShrink) soft-thresholding 1D wavelet denoiser.
-[[nodiscard]] Array<f64> denoise_visushrink(ArrayRef<f64> x, i32 level, const FilterBank& fb,
-                                            Allocator* alloc = nullptr);
+[[nodiscard]] Result<Array<f64>> denoise_visushrink(ArrayRef<f64> x, i32 level,
+                                                    const FilterBank& fb,
+                                                    Allocator* alloc = nullptr);
 
 enum class EntropyKind : u8 {
     Shannon = 0,
@@ -138,18 +175,21 @@ enum class EntropyKind : u8 {
 // ============================================================================
 
 /// Energy percentages for a 1D `wavedec` decomposition `(c, l)`.
-/// Writes approximation percentage to `ea_out` and finest-first detail percentages
-/// `Ed[0..n_levels-1]` (level 1 .. level N) into `ed_out`.
-[[nodiscard]] bool wenergy(ArrayRef<f64> c, ArrayRef<usize> l, f64& ea_out, MutArrayRef<f64> ed_out) noexcept;
+/// Returns approximation percentage `ea` and writes finest-first detail percentages
+/// `ed_out[0..n_levels-1]` (level 1 .. level N).
+[[nodiscard]] Result<f64> wenergy(ArrayRef<f64> c, ArrayRef<usize> l,
+                                  MutArrayRef<f64> ed_out) noexcept;
 
 /// Direct upsampling and synthesis filtering (`is_detail == false` for approximation, `true` for detail).
-[[nodiscard]] Array<f64> upcoef(bool is_detail, ArrayRef<f64> x, const FilterBank& fb, i32 level,
-                                i64 target_len = -1, Allocator* alloc = nullptr);
+[[nodiscard]] Result<Array<f64>> upcoef(bool is_detail, ArrayRef<f64> x, const FilterBank& fb,
+                                        i32 level, i64 target_len = -1,
+                                        Allocator* alloc = nullptr);
 
 /// Single-branch 1D reconstruction from a `wavedec` `(c, l)` decomposition.
 /// `level == -1` selects the coarsest level `N`.
-[[nodiscard]] Array<f64> wrcoef(bool is_detail, ArrayRef<f64> c, ArrayRef<usize> l, ArrayRef<f64> lo_r,
-                                ArrayRef<f64> hi_r, i32 level = -1, Allocator* alloc = nullptr);
+[[nodiscard]] Result<Array<f64>> wrcoef(bool is_detail, ArrayRef<f64> c, ArrayRef<usize> l,
+                                        ArrayRef<f64> lo_r, ArrayRef<f64> hi_r, i32 level = -1,
+                                        Allocator* alloc = nullptr);
 
 /// Maximum useful wavelet decomposition level for a signal of length `signal_len` and filter length `filter_len`.
 [[nodiscard]] usize wmaxlev(usize signal_len, usize filter_len) noexcept;
@@ -166,65 +206,80 @@ struct Wavedec2Result {
     Array<usize> s_cols; ///< Bookkeeping col sizes (N + 2 entries)
 };
 
-[[nodiscard]] Wavedec2Result wavedec2(ArrayRef<f64> x_colmajor, usize rows, usize cols, i32 level,
-                                      const FilterBank& fb, Allocator* alloc = nullptr);
+[[nodiscard]] Result<Wavedec2Result> wavedec2(MatRef<f64> x, i32 level, const FilterBank& fb,
+                                              Allocator* alloc = nullptr);
 
-[[nodiscard]] Idwt2Result appcoef2(ArrayRef<f64> c, ArrayRef<usize> s_rows, ArrayRef<usize> s_cols,
-                                   const FilterBank& fb, i32 level = -1, Allocator* alloc = nullptr);
+[[nodiscard]] Result<Idwt2Result> appcoef2(ArrayRef<f64> c, ArrayRef<usize> s_rows,
+                                           ArrayRef<usize> s_cols, const FilterBank& fb,
+                                           i32 level = -1, Allocator* alloc = nullptr);
 
-[[nodiscard]] Idwt2Result waverec2(ArrayRef<f64> c, ArrayRef<usize> s_rows, ArrayRef<usize> s_cols,
-                                   const FilterBank& fb, Allocator* alloc = nullptr);
+[[nodiscard]] Result<Idwt2Result> waverec2(ArrayRef<f64> c, ArrayRef<usize> s_rows,
+                                           ArrayRef<usize> s_cols, const FilterBank& fb,
+                                           Allocator* alloc = nullptr);
 
-[[nodiscard]] Idwt2Result detcoef2(Detail2D kind, ArrayRef<f64> c, ArrayRef<usize> s_rows, ArrayRef<usize> s_cols,
-                                   i32 level, Allocator* alloc = nullptr);
+[[nodiscard]] Result<Idwt2Result> detcoef2(Detail2D kind, ArrayRef<f64> c, ArrayRef<usize> s_rows,
+                                           ArrayRef<usize> s_cols, i32 level,
+                                           Allocator* alloc = nullptr);
 
 /// Largest k such that 2^k divides `n`.
 [[nodiscard]] i32 haar_max_level(usize n) noexcept;
 
 /// Single-level 1D Haar decomposition (orthogonal or lifting integer mode).
 /// Requires `x.size()` even, `a_out.size() >= x.size()/2`, `d_out.size() >= x.size()/2`.
-void haar_step(ArrayRef<f64> x, MutArrayRef<f64> a_out, MutArrayRef<f64> d_out,
-               bool integer_lifting = false) noexcept;
-
-void haar_step_c64(ArrayRef<c64> x, MutArrayRef<c64> a_out, MutArrayRef<c64> d_out) noexcept;
+[[nodiscard]] Error haar_step(ArrayRef<f64> x, MutArrayRef<f64> a_out,
+                              MutArrayRef<f64> d_out) noexcept;
+[[nodiscard]] Error haar_step(ArrayRef<f64> x, bool integer_lifting, MutArrayRef<f64> a_out,
+                              MutArrayRef<f64> d_out) noexcept;
+[[nodiscard]] Error haar_step(ArrayRef<c64> x, MutArrayRef<c64> a_out,
+                              MutArrayRef<c64> d_out) noexcept;
 
 /// Single-level 1D inverse Haar reconstruction (orthogonal or lifting integer mode).
 /// Requires `a.size() == d.size()` and `x_out.size() >= 2 * a.size()`.
-void ihaar_step(ArrayRef<f64> a, ArrayRef<f64> d, MutArrayRef<f64> x_out,
-                bool integer_lifting = false) noexcept;
-
-void ihaar_step_c64(ArrayRef<c64> a, ArrayRef<f64> d, MutArrayRef<c64> x_out) noexcept;
-void ihaar_step_c64(ArrayRef<c64> a, ArrayRef<c64> d, MutArrayRef<c64> x_out) noexcept;
+[[nodiscard]] Error ihaar_step(ArrayRef<f64> a, ArrayRef<f64> d,
+                               MutArrayRef<f64> x_out) noexcept;
+[[nodiscard]] Error ihaar_step(ArrayRef<f64> a, ArrayRef<f64> d, bool integer_lifting,
+                               MutArrayRef<f64> x_out) noexcept;
+[[nodiscard]] Error ihaar_step(ArrayRef<c64> a, ArrayRef<f64> d,
+                               MutArrayRef<c64> x_out) noexcept;
+[[nodiscard]] Error ihaar_step(ArrayRef<c64> a, ArrayRef<c64> d,
+                               MutArrayRef<c64> x_out) noexcept;
 
 /// 1D dyadic downsampling (`keep_odd == false` keeps 0-based indices 1,3,...; `true` keeps 0,2,...).
-void dyaddown_1d(ArrayRef<f64> x, MutArrayRef<f64> out, bool keep_odd = false) noexcept;
+[[nodiscard]] Error dyaddown_1d(ArrayRef<f64> x, MutArrayRef<f64> out) noexcept;
+[[nodiscard]] Error dyaddown_1d(ArrayRef<f64> x, bool keep_odd, MutArrayRef<f64> out) noexcept;
 
 /// 1D dyadic upsampling (`pad_ends == false` -> length `2*N-1`; `true` -> length `2*N+1` with leading/trailing 0).
-void dyadup_1d(ArrayRef<f64> x, MutArrayRef<f64> out, bool pad_ends = false) noexcept;
+[[nodiscard]] Error dyadup_1d(ArrayRef<f64> x, MutArrayRef<f64> out) noexcept;
+[[nodiscard]] Error dyadup_1d(ArrayRef<f64> x, bool pad_ends, MutArrayRef<f64> out) noexcept;
 
 // ============================================================================
 // Continuous Wavelet Shapes, Center Frequency & Continuous Wavelet Transform
 // ============================================================================
 
-void mexihat(f64 lb, f64 ub, MutArrayRef<f64> psi, MutArrayRef<f64> x) noexcept;
-void morlet(f64 lb, f64 ub, MutArrayRef<f64> psi, MutArrayRef<f64> x) noexcept;
+[[nodiscard]] Error mexihat(f64 lb, f64 ub, MutArrayRef<f64> psi, MutArrayRef<f64> x) noexcept;
+[[nodiscard]] Error morlet(f64 lb, f64 ub, MutArrayRef<f64> psi, MutArrayRef<f64> x) noexcept;
 [[nodiscard]] f64 meyeraux(f64 v) noexcept;
-void meyeraux(ArrayRef<f64> in, MutArrayRef<f64> out) noexcept;
-void shanwavf(f64 lb, f64 ub, f64 fb, f64 fc, MutArrayRef<c64> psi, MutArrayRef<f64> x) noexcept;
-void cmorwavf(f64 lb, f64 ub, f64 fb, f64 fc, MutArrayRef<c64> psi, MutArrayRef<f64> x) noexcept;
-void fbspwavf(f64 lb, f64 ub, i32 m, f64 fb, f64 fc, MutArrayRef<c64> psi, MutArrayRef<f64> x) noexcept;
-void gauswavf(f64 lb, f64 ub, i32 p, MutArrayRef<f64> psi, MutArrayRef<f64> x) noexcept;
-void cgauwavf(f64 lb, f64 ub, i32 p, MutArrayRef<c64> psi, MutArrayRef<f64> x, Allocator* alloc = nullptr);
+[[nodiscard]] Error meyeraux(ArrayRef<f64> in, MutArrayRef<f64> out) noexcept;
+[[nodiscard]] Error shanwavf(f64 lb, f64 ub, f64 fb, f64 fc, MutArrayRef<c64> psi,
+                             MutArrayRef<f64> x) noexcept;
+[[nodiscard]] Error cmorwavf(f64 lb, f64 ub, f64 fb, f64 fc, MutArrayRef<c64> psi,
+                             MutArrayRef<f64> x) noexcept;
+[[nodiscard]] Error fbspwavf(f64 lb, f64 ub, i32 m, f64 fb, f64 fc, MutArrayRef<c64> psi,
+                             MutArrayRef<f64> x) noexcept;
+[[nodiscard]] Error gauswavf(f64 lb, f64 ub, i32 p, MutArrayRef<f64> psi,
+                             MutArrayRef<f64> x) noexcept;
+[[nodiscard]] Error cgauwavf(f64 lb, f64 ub, i32 p, MutArrayRef<c64> psi, MutArrayRef<f64> x,
+                             Allocator* alloc = nullptr);
 
 struct WavefunPsiResult {
     Array<f64> psi_real;
     Array<c64> psi_cplx;
     Array<f64> xval;
     bool is_complex = false;
-    bool ok = false;
 };
 
-[[nodiscard]] WavefunPsiResult wavefun_psi(StringRef name, i32 iter = 8, Allocator* alloc = nullptr);
+[[nodiscard]] Result<WavefunPsiResult> wavefun_psi(StringRef name, i32 iter = 8,
+                                                   Allocator* alloc = nullptr);
 
 struct CentfrqResult {
     f64 freq = 0.0;
@@ -232,11 +287,10 @@ struct CentfrqResult {
     Array<f64> recfreq_real;
     Array<c64> recfreq_cplx;
     bool is_complex = false;
-    bool ok = false;
 };
 
-[[nodiscard]] CentfrqResult centfrq(StringRef name, i32 iter = 8, bool with_recfreq = false,
-                                    Allocator* alloc = nullptr);
+[[nodiscard]] Result<CentfrqResult> centfrq(StringRef name, i32 iter = 8, bool with_recfreq = false,
+                                            Allocator* alloc = nullptr);
 
 enum class CwtWavelet : u8 {
     Morse = 0,
@@ -244,46 +298,58 @@ enum class CwtWavelet : u8 {
     Bump,
 };
 
+struct CwtOptions {
+    CwtWavelet wavelet = CwtWavelet::Morse;
+    i32 voices_per_octave = 10;
+    f64 time_bandwidth = 60.0;
+    f64 gamma = 3.0;
+    bool extend_signal = true;
+    f64 fmin = 0.0;
+    f64 fmax = 0.0;
+};
+
 struct CwtResult {
-    Array<c64> cfs_colmajor; ///< Complex CWT coefficients (num_scales x num_samples, column-major)
-    Array<f64> freqs;        ///< Scale frequencies in Hz (length num_scales)
-    Array<f64> coi;          ///< Cone of influence frequencies in Hz (length num_samples)
+    Array<c64> cfs;   ///< Complex CWT coefficients (num_scales x num_samples, column-major)
+    Array<f64> freqs; ///< Scale frequencies in Hz (length num_scales)
+    Array<f64> coi;   ///< Cone of influence frequencies in Hz (length num_samples)
     usize num_scales = 0;
     usize num_samples = 0;
+
+    [[nodiscard]] MatRef<c64> cfs_view() const noexcept {
+        return MatRef<c64>(cfs.as_ref(), num_scales, num_samples);
+    }
 };
 
 /// 1D analytic Continuous Wavelet Transform (Morse, Analytic Morlet, or Bump).
-/// Pass `fmin > 0 && fmax > fmin` to restrict frequency limits; leave `0.0` for automatic range.
-[[nodiscard]] CwtResult cwt(ArrayRef<f64> x, CwtWavelet wavelet, f64 sample_rate,
-                            i32 voices_per_octave = 10, f64 time_bandwidth = 60.0, f64 gamma = 3.0,
-                            bool extend_signal = true, f64 fmin = 0.0, f64 fmax = 0.0,
-                            Allocator* alloc = nullptr);
+/// Set `opts.fmin > 0 && opts.fmax > opts.fmin` to restrict frequency limits; leave `0.0` for automatic range.
+[[nodiscard]] Result<CwtResult> cwt(ArrayRef<f64> x, f64 sample_rate,
+                                    const CwtOptions& opts = {}, Allocator* alloc = nullptr);
 
 // ============================================================================
 // 1-D Signal Boundary Extension (wextend)
 // ============================================================================
 
 enum class ExtendMode : u8 {
-    kSym = 0,   // half-point symmetric ('sym', 'symh')
-    kSymW,      // whole-point symmetric ('symw')
-    kAsym,      // half-point antisymmetric ('asym', 'asymh')
-    kAsymW,     // whole-point antisymmetric ('asymw')
-    kSp0,       // order-0 spline (edge replication)
-    kSp1,       // order-1 spline (linear extrapolation: 'sp1', 'spd')
-    kPer,       // periodic with edge-pad on odd length ('per')
-    kZpd,       // zero padding ('zpd')
-    kPpd,       // pure periodic ('ppd')
+    Sym = 0, // half-point symmetric ('sym', 'symh')
+    SymW,    // whole-point symmetric ('symw')
+    Asym,    // half-point antisymmetric ('asym', 'asymh')
+    AsymW,   // whole-point antisymmetric ('asymw')
+    Sp0,     // order-0 spline (edge replication)
+    Sp1,     // order-1 spline (linear extrapolation: 'sp1', 'spd')
+    Per,     // periodic with edge-pad on odd length ('per')
+    Zpd,     // zero padding ('zpd')
+    Ppd,     // pure periodic ('ppd')
 };
 
 enum class ExtendSide : u8 {
-    kBoth = 0,
-    kLeft,
-    kRight,
+    Both = 0,
+    Left,
+    Right,
 };
 
-[[nodiscard]] Array<f64> wextend_1d(ArrayRef<f64> x, i64 lf, ExtendSide side, ExtendMode mode,
-                                    Allocator* alloc = nullptr);
-[[nodiscard]] Array<c64> wextend_1d_c64(ArrayRef<c64> x, i64 lf, ExtendSide side, ExtendMode mode,
-                                        Allocator* alloc = nullptr);
+[[nodiscard]] Result<Array<f64>> wextend_1d(ArrayRef<f64> x, i64 lf, ExtendSide side,
+                                            ExtendMode mode, Allocator* alloc = nullptr);
+[[nodiscard]] Result<Array<c64>> wextend_1d(ArrayRef<c64> x, i64 lf, ExtendSide side,
+                                            ExtendMode mode, Allocator* alloc = nullptr);
 
 } // namespace keel::wavelet

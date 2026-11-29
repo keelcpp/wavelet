@@ -165,30 +165,38 @@ bool parse_i32_two_f64(StringRef s, i32& m, f64& v1, f64& v2) noexcept {
 
 } // namespace
 
-void mexihat(f64 lb, f64 ub, MutArrayRef<f64> psi, MutArrayRef<f64> x) noexcept {
-    const usize n = (psi.size() < x.size()) ? psi.size() : x.size();
-    if (n == 0) {
-        return;
+Error mexihat(f64 lb, f64 ub, MutArrayRef<f64> psi, MutArrayRef<f64> x) noexcept {
+    if (!keel::is_finite(lb) || !keel::is_finite(ub) || psi.size() != x.size()) {
+        return ErrorCode::InvalidArgument;
     }
-    fill_linspace(lb, ub, MutArrayRef<f64>(x.data(), n));
+    const usize n = psi.size();
+    if (n == 0) {
+        return Error::ok();
+    }
+    fill_linspace(lb, ub, x);
     const f64 c = (2.0 / keel::sqrt(3.0)) * keel::pow(kPi, -0.25);
     for (usize i = 0; i < n; ++i) {
         const f64 t = x[i];
         const f64 t2 = t * t;
         psi[i] = c * (1.0 - t2) * keel::exp(-0.5 * t2);
     }
+    return Error::ok();
 }
 
-void morlet(f64 lb, f64 ub, MutArrayRef<f64> psi, MutArrayRef<f64> x) noexcept {
-    const usize n = (psi.size() < x.size()) ? psi.size() : x.size();
-    if (n == 0) {
-        return;
+Error morlet(f64 lb, f64 ub, MutArrayRef<f64> psi, MutArrayRef<f64> x) noexcept {
+    if (!keel::is_finite(lb) || !keel::is_finite(ub) || psi.size() != x.size()) {
+        return ErrorCode::InvalidArgument;
     }
-    fill_linspace(lb, ub, MutArrayRef<f64>(x.data(), n));
+    const usize n = psi.size();
+    if (n == 0) {
+        return Error::ok();
+    }
+    fill_linspace(lb, ub, x);
     for (usize i = 0; i < n; ++i) {
         const f64 t = x[i];
         psi[i] = keel::exp(-0.5 * t * t) * keel::cos(5.0 * t);
     }
+    return Error::ok();
 }
 
 f64 meyeraux(f64 v) noexcept {
@@ -201,45 +209,63 @@ f64 meyeraux(f64 v) noexcept {
     return v4 * (35.0 - 84.0 * v + 70.0 * v2 - 20.0 * v3);
 }
 
-void meyeraux(ArrayRef<f64> in, MutArrayRef<f64> out) noexcept {
-    const usize n = (in.size() < out.size()) ? in.size() : out.size();
-    for (usize i = 0; i < n; ++i) {
+Error meyeraux(ArrayRef<f64> in, MutArrayRef<f64> out) noexcept {
+    if (out.size() < in.size()) {
+        return ErrorCode::InvalidArgument;
+    }
+    for (usize i = 0; i < in.size(); ++i) {
         out[i] = meyeraux(in[i]);
     }
+    return Error::ok();
 }
 
-void shanwavf(f64 lb, f64 ub, f64 fb, f64 fc, MutArrayRef<c64> psi, MutArrayRef<f64> x) noexcept {
-    const usize n = (psi.size() < x.size()) ? psi.size() : x.size();
-    if (n == 0 || !(fb > 0.0) || !keel::is_finite(fb) || !keel::is_finite(fc)) {
-        return;
+Error shanwavf(f64 lb, f64 ub, f64 fb, f64 fc, MutArrayRef<c64> psi, MutArrayRef<f64> x) noexcept {
+    if (!keel::is_finite(lb) || !keel::is_finite(ub) || !(fb > 0.0) || !keel::is_finite(fb) ||
+        !keel::is_finite(fc) || psi.size() != x.size()) {
+        return ErrorCode::InvalidArgument;
     }
-    fill_linspace(lb, ub, MutArrayRef<f64>(x.data(), n));
+    const usize n = psi.size();
+    if (n == 0) {
+        return Error::ok();
+    }
+    fill_linspace(lb, ub, x);
     const f64 s = keel::sqrt(fb);
     for (usize i = 0; i < n; ++i) {
         const f64 t = x[i];
         psi[i] = s * sinc_pi(fb * t) * cexp_2pi(fc * t);
     }
+    return Error::ok();
 }
 
-void cmorwavf(f64 lb, f64 ub, f64 fb, f64 fc, MutArrayRef<c64> psi, MutArrayRef<f64> x) noexcept {
-    const usize n = (psi.size() < x.size()) ? psi.size() : x.size();
-    if (n == 0 || !(fb > 0.0) || !keel::is_finite(fb) || !keel::is_finite(fc)) {
-        return;
+Error cmorwavf(f64 lb, f64 ub, f64 fb, f64 fc, MutArrayRef<c64> psi, MutArrayRef<f64> x) noexcept {
+    if (!keel::is_finite(lb) || !keel::is_finite(ub) || !(fb > 0.0) || !keel::is_finite(fb) ||
+        !keel::is_finite(fc) || psi.size() != x.size()) {
+        return ErrorCode::InvalidArgument;
     }
-    fill_linspace(lb, ub, MutArrayRef<f64>(x.data(), n));
+    const usize n = psi.size();
+    if (n == 0) {
+        return Error::ok();
+    }
+    fill_linspace(lb, ub, x);
     const f64 inv = 1.0 / keel::sqrt(kPi * fb);
     for (usize i = 0; i < n; ++i) {
         const f64 t = x[i];
         psi[i] = inv * keel::exp(-(t * t) / fb) * cexp_2pi(fc * t);
     }
+    return Error::ok();
 }
 
-void fbspwavf(f64 lb, f64 ub, i32 m, f64 fb, f64 fc, MutArrayRef<c64> psi, MutArrayRef<f64> x) noexcept {
-    const usize n = (psi.size() < x.size()) ? psi.size() : x.size();
-    if (n == 0 || m < 1 || !(fb > 0.0) || !keel::is_finite(fb) || !keel::is_finite(fc)) {
-        return;
+Error fbspwavf(f64 lb, f64 ub, i32 m, f64 fb, f64 fc, MutArrayRef<c64> psi,
+               MutArrayRef<f64> x) noexcept {
+    if (!keel::is_finite(lb) || !keel::is_finite(ub) || m < 1 || !(fb > 0.0) ||
+        !keel::is_finite(fb) || !keel::is_finite(fc) || psi.size() != x.size()) {
+        return ErrorCode::InvalidArgument;
     }
-    fill_linspace(lb, ub, MutArrayRef<f64>(x.data(), n));
+    const usize n = psi.size();
+    if (n == 0) {
+        return Error::ok();
+    }
+    fill_linspace(lb, ub, x);
     const f64 s = keel::sqrt(fb);
     const f64 inv_m = 1.0 / as<f64>(m);
     for (usize i = 0; i < n; ++i) {
@@ -248,14 +274,19 @@ void fbspwavf(f64 lb, f64 ub, i32 m, f64 fb, f64 fc, MutArrayRef<c64> psi, MutAr
         const f64 pow_sc = ipow_f64(sc, m);
         psi[i] = s * pow_sc * cexp_2pi(fc * t);
     }
+    return Error::ok();
 }
 
-void gauswavf(f64 lb, f64 ub, i32 p, MutArrayRef<f64> psi, MutArrayRef<f64> x) noexcept {
-    const usize n = (psi.size() < x.size()) ? psi.size() : x.size();
-    if (n == 0 || p < 1 || p > 150) {
-        return;
+Error gauswavf(f64 lb, f64 ub, i32 p, MutArrayRef<f64> psi, MutArrayRef<f64> x) noexcept {
+    if (!keel::is_finite(lb) || !keel::is_finite(ub) || p < 1 || p > 150 ||
+        psi.size() != x.size()) {
+        return ErrorCode::InvalidArgument;
     }
-    fill_linspace(lb, ub, MutArrayRef<f64>(x.data(), n));
+    const usize n = psi.size();
+    if (n == 0) {
+        return Error::ok();
+    }
+    fill_linspace(lb, ub, x);
     const f64 alpha_mag = 1.0 / keel::sqrt(dblfact_norm_sq(p));
     const f64 sgn = ((((p + 1) / 2) % 2) == 0) ? 1.0 : -1.0;
     const f64 scale = sgn * alpha_mag;
@@ -263,14 +294,19 @@ void gauswavf(f64 lb, f64 ub, i32 p, MutArrayRef<f64> psi, MutArrayRef<f64> x) n
         const f64 t = x[i];
         psi[i] = scale * hermite_real(p, t) * keel::exp(-t * t);
     }
+    return Error::ok();
 }
 
-void cgauwavf(f64 lb, f64 ub, i32 p, MutArrayRef<c64> psi, MutArrayRef<f64> x, Allocator* alloc) {
-    const usize n = (psi.size() < x.size()) ? psi.size() : x.size();
-    if (n == 0 || p < 1 || p > 150) {
-        return;
+Error cgauwavf(f64 lb, f64 ub, i32 p, MutArrayRef<c64> psi, MutArrayRef<f64> x, Allocator* alloc) {
+    if (!keel::is_finite(lb) || !keel::is_finite(ub) || p < 1 || p > 150 ||
+        psi.size() != x.size()) {
+        return ErrorCode::InvalidArgument;
     }
-    fill_linspace(lb, ub, MutArrayRef<f64>(x.data(), n));
+    const usize n = psi.size();
+    if (n == 0) {
+        return Error::ok();
+    }
+    fill_linspace(lb, ub, x);
     const f64 sgn_p = ((p % 2) == 0) ? 1.0 : -1.0;
 
     ArenaTemp scratch = keel::get_scratch(alloc);
@@ -291,7 +327,7 @@ void cgauwavf(f64 lb, f64 ub, i32 p, MutArrayRef<c64> psi, MutArrayRef<f64> x, A
 
     if (!(max_mag > 0.0) || !keel::is_finite(max_mag)) {
         for (usize i = 0; i < n; ++i) psi[i] = c64(0.0, 0.0);
-        return;
+        return Error::ok();
     }
 
     const f64 inv_max = 1.0 / max_mag;
@@ -312,14 +348,15 @@ void cgauwavf(f64 lb, f64 ub, i32 p, MutArrayRef<c64> psi, MutArrayRef<f64> x, A
     for (usize i = 0; i < n; ++i) {
         psi[i] *= inv_n;
     }
+    return Error::ok();
 }
 
-WavefunPsiResult wavefun_psi(StringRef name, i32 iter, Allocator* alloc) {
-    WavefunPsiResult res{Array<f64>(alloc), Array<c64>(alloc), Array<f64>(alloc), false, false};
+Result<WavefunPsiResult> wavefun_psi(StringRef name, i32 iter, Allocator* alloc) {
     if (name.empty() || iter < 1 || iter > 20) {
-        return res;
+        return ErrorCode::InvalidArgument;
     }
 
+    WavefunPsiResult res{Array<f64>(alloc), Array<c64>(alloc), Array<f64>(alloc), false};
     ArenaTemp scratch = keel::get_scratch(alloc);
     String wname(name, scratch.allocator());
     for (usize i = 0; i < wname.size(); ++i) {
@@ -331,15 +368,13 @@ WavefunPsiResult wavefun_psi(StringRef name, i32 iter, Allocator* alloc) {
     if (wn == "morl") {
         res.psi_real.resize(grid_n);
         res.xval.resize(grid_n);
-        morlet(-8.0, 8.0, res.psi_real, res.xval);
-        res.ok = true;
+        KEEL_TRY(morlet(-8.0, 8.0, res.psi_real.as_mut_ref(), res.xval.as_mut_ref()));
         return res;
     }
     if (wn == "mexh") {
         res.psi_real.resize(grid_n);
         res.xval.resize(grid_n);
-        mexihat(-8.0, 8.0, res.psi_real, res.xval);
-        res.ok = true;
+        KEEL_TRY(mexihat(-8.0, 8.0, res.psi_real.as_mut_ref(), res.xval.as_mut_ref()));
         return res;
     }
     if (wn.starts_with("gaus")) {
@@ -347,14 +382,13 @@ WavefunPsiResult wavefun_psi(StringRef name, i32 iter, Allocator* alloc) {
         if (wn.size() > 4) {
             auto rp = keel::parse_i64(wn.substr(4));
             if (!rp.is_ok() || rp.value() < 1 || rp.value() > 8) {
-                return res;
+                return ErrorCode::NotFound;
             }
             p = as<i32>(rp.value());
         }
         res.psi_real.resize(grid_n);
         res.xval.resize(grid_n);
-        gauswavf(-5.0, 5.0, p, res.psi_real, res.xval);
-        res.ok = true;
+        KEEL_TRY(gauswavf(-5.0, 5.0, p, res.psi_real.as_mut_ref(), res.xval.as_mut_ref()));
         return res;
     }
     if (wn.starts_with("cgau")) {
@@ -362,41 +396,39 @@ WavefunPsiResult wavefun_psi(StringRef name, i32 iter, Allocator* alloc) {
         if (wn.size() > 4) {
             auto rp = keel::parse_i64(wn.substr(4));
             if (!rp.is_ok() || rp.value() < 1 || rp.value() > 8) {
-                return res;
+                return ErrorCode::NotFound;
             }
             p = as<i32>(rp.value());
         }
         res.psi_cplx.resize(grid_n);
         res.xval.resize(grid_n);
-        cgauwavf(-5.0, 5.0, p, res.psi_cplx, res.xval, scratch.allocator());
+        KEEL_TRY(cgauwavf(-5.0, 5.0, p, res.psi_cplx.as_mut_ref(), res.xval.as_mut_ref(),
+                          scratch.allocator()));
         res.is_complex = true;
-        res.ok = true;
         return res;
     }
     if (wn.starts_with("shan")) {
         f64 fb = 1.0;
         f64 fc = 1.5;
         if (wn.size() > 4 && !parse_two_f64(wn.substr(4), fb, fc)) {
-            return res;
+            return ErrorCode::NotFound;
         }
         res.psi_cplx.resize(grid_n);
         res.xval.resize(grid_n);
-        shanwavf(-20.0, 20.0, fb, fc, res.psi_cplx, res.xval);
+        KEEL_TRY(shanwavf(-20.0, 20.0, fb, fc, res.psi_cplx.as_mut_ref(), res.xval.as_mut_ref()));
         res.is_complex = true;
-        res.ok = true;
         return res;
     }
     if (wn.starts_with("cmor")) {
         f64 fb = 1.0;
         f64 fc = 1.5;
         if (wn.size() > 4 && !parse_two_f64(wn.substr(4), fb, fc)) {
-            return res;
+            return ErrorCode::NotFound;
         }
         res.psi_cplx.resize(grid_n);
         res.xval.resize(grid_n);
-        cmorwavf(-8.0, 8.0, fb, fc, res.psi_cplx, res.xval);
+        KEEL_TRY(cmorwavf(-8.0, 8.0, fb, fc, res.psi_cplx.as_mut_ref(), res.xval.as_mut_ref()));
         res.is_complex = true;
-        res.ok = true;
         return res;
     }
     if (wn.starts_with("fbsp")) {
@@ -404,20 +436,17 @@ WavefunPsiResult wavefun_psi(StringRef name, i32 iter, Allocator* alloc) {
         f64 fb = 1.0;
         f64 fc = 1.5;
         if (wn.size() > 4 && !parse_i32_two_f64(wn.substr(4), m, fb, fc)) {
-            return res;
+            return ErrorCode::NotFound;
         }
         res.psi_cplx.resize(grid_n);
         res.xval.resize(grid_n);
-        fbspwavf(-20.0, 20.0, m, fb, fc, res.psi_cplx, res.xval);
+        KEEL_TRY(fbspwavf(-20.0, 20.0, m, fb, fc, res.psi_cplx.as_mut_ref(),
+                          res.xval.as_mut_ref()));
         res.is_complex = true;
-        res.ok = true;
         return res;
     }
 
-    FilterBank fb;
-    if (!lookup_filters(wn, fb, scratch.allocator())) {
-        return res;
-    }
+    KEEL_TRY_ASSIGN(FilterBank fb, lookup_filters(wn, scratch.allocator()));
     const bool is_bior = (wn.starts_with("bior") || wn.starts_with("rbio"));
     Array<f64> lo(scratch.allocator());
     Array<f64> hi(scratch.allocator());
@@ -435,9 +464,10 @@ WavefunPsiResult wavefun_psi(StringRef name, i32 iter, Allocator* alloc) {
         hi = move(fb.hi_r);
     }
 
-    const bool negate_psi = (wn.starts_with("sym") || wn.starts_with("coif") || wn.starts_with("bior2.") ||
-                             wn.starts_with("bior3.") || wn == "bior4.4" || wn.starts_with("rbio2.") ||
-                             wn.starts_with("rbio3.") || wn == "rbio4.4");
+    const bool negate_psi =
+        (wn.starts_with("sym") || wn.starts_with("coif") || wn.starts_with("bior2.") ||
+         wn.starts_with("bior3.") || wn == "bior4.4" || wn.starts_with("rbio2.") ||
+         wn.starts_with("rbio3.") || wn == "rbio4.4");
     if (negate_psi) {
         for (usize i = 0; i < hi.size(); ++i) {
             hi[i] = -hi[i];
@@ -450,8 +480,7 @@ WavefunPsiResult wavefun_psi(StringRef name, i32 iter, Allocator* alloc) {
         for (usize k = 0; k < y.size(); ++k) {
             up[2 * k] = y[k];
         }
-        y = conv_full_vec(ArrayRef<f64>(up.data(), up.size()), ArrayRef<f64>(lo.data(), lo.size()),
-                          scratch.allocator());
+        y = conv_full_vec(up.as_ref(), lo.as_ref(), scratch.allocator());
     }
     const f64 scale = keel::pow(2.0, 0.5 * as<f64>(iter));
     for (usize i = 0; i < y.size(); ++i) {
@@ -483,37 +512,32 @@ WavefunPsiResult wavefun_psi(StringRef name, i32 iter, Allocator* alloc) {
     }
 
     res.xval.resize(len_psi);
-    fill_linspace(0.0, t_end, res.xval);
-    res.ok = true;
+    fill_linspace(0.0, t_end, res.xval.as_mut_ref());
     return res;
 }
 
-CentfrqResult centfrq(StringRef name, i32 iter, bool with_recfreq, Allocator* alloc) {
-    CentfrqResult res{0.0, Array<f64>(alloc), Array<f64>(alloc), Array<c64>(alloc), false, false};
+Result<CentfrqResult> centfrq(StringRef name, i32 iter, bool with_recfreq, Allocator* alloc) {
     ArenaTemp scratch = keel::get_scratch(alloc);
 
-    WavefunPsiResult wf = wavefun_psi(name, iter, scratch.allocator());
-    if (!wf.ok || wf.xval.size() < 2) {
-        return res;
+    KEEL_TRY_ASSIGN(WavefunPsiResult wf, wavefun_psi(name, iter, scratch.allocator()));
+    if (wf.xval.size() < 2) {
+        return ErrorCode::InvalidArgument;
     }
     const usize n = wf.xval.size();
     const f64 t_span = wf.xval[n - 1] - wf.xval[0];
     if (!(t_span > 0.0) || !keel::is_finite(t_span)) {
-        return res;
+        return ErrorCode::InvalidArgument;
     }
 
-    auto plan_res = fft::FftPlan1D::create(n, scratch.allocator());
-    if (!plan_res.is_ok()) {
-        return res;
-    }
-    const fft::FftPlan1D& plan = plan_res.value();
+    KEEL_TRY_ASSIGN(fft::FftPlan1D plan, fft::FftPlan1D::create(n, scratch.allocator()));
 
     Array<c64> spec(n, scratch.allocator());
     if (wf.is_complex) {
-        plan.exec(ArrayRef<c64>(wf.psi_cplx.data(), n), spec, fft::FftDirection::Forward,
-                  fft::FftNormalization::Backward);
+        plan.exec(ArrayRef<c64>(wf.psi_cplx.data(), n), spec.as_mut_ref(),
+                  fft::FftDirection::Forward, fft::FftNormalization::Backward);
     } else {
-        plan.exec_real_to_complex(ArrayRef<f64>(wf.psi_real.data(), n), spec, fft::FftNormalization::Backward);
+        plan.exec_real_to_complex(ArrayRef<f64>(wf.psi_real.data(), n), spec.as_mut_ref(),
+                                  fft::FftNormalization::Backward);
     }
 
     usize best_idx0 = 0;
@@ -526,10 +550,10 @@ CentfrqResult centfrq(StringRef name, i32 iter, bool with_recfreq, Allocator* al
         }
     }
 
+    CentfrqResult res{0.0, Array<f64>(alloc), Array<f64>(alloc), Array<c64>(alloc), wf.is_complex};
     const usize ind = best_idx0 + 1;
     const usize ind_fold = (as<f64>(ind) > 0.5 * as<f64>(n)) ? (n + 2 - ind) : ind;
     res.freq = as<f64>(ind_fold - 1) / t_span;
-    res.is_complex = wf.is_complex;
 
     res.xval.resize(n);
     for (usize i = 0; i < n; ++i) {
@@ -546,7 +570,8 @@ CentfrqResult centfrq(StringRef name, i32 iter, bool with_recfreq, Allocator* al
                 const f64 ang = kTau * as<f64>(phase_idx) * inv_n;
                 const c64 e(keel::cos(ang), keel::sin(ang));
                 res.recfreq_cplx[k] = (y_peak * e) * inv_n;
-                phase_idx = (phase_idx >= n - best_idx0) ? (phase_idx - (n - best_idx0)) : (phase_idx + best_idx0);
+                phase_idx = (phase_idx >= n - best_idx0) ? (phase_idx - (n - best_idx0))
+                                                         : (phase_idx + best_idx0);
             }
         } else {
             res.recfreq_real.resize(n);
@@ -557,33 +582,39 @@ CentfrqResult centfrq(StringRef name, i32 iter, bool with_recfreq, Allocator* al
                 const f64 ang = kTau * as<f64>(phase_idx) * inv_n;
                 const c64 e(keel::cos(ang), keel::sin(ang));
                 res.recfreq_real[k] = (y_peak * e).real() * scale;
-                phase_idx = (phase_idx >= n - best_idx0) ? (phase_idx - (n - best_idx0)) : (phase_idx + best_idx0);
+                phase_idx = (phase_idx >= n - best_idx0) ? (phase_idx - (n - best_idx0))
+                                                         : (phase_idx + best_idx0);
             }
         }
     }
 
-    res.ok = true;
     return res;
 }
 
-CwtResult cwt(ArrayRef<f64> x, CwtWavelet wavelet, f64 sample_rate, i32 voices_per_octave, f64 time_bandwidth,
-              f64 gamma, bool extend_signal, f64 fmin, f64 fmax, Allocator* alloc) {
-    CwtResult res{Array<c64>(alloc), Array<f64>(alloc), Array<f64>(alloc), 0, 0};
+Result<CwtResult> cwt(ArrayRef<f64> x, f64 sample_rate, const CwtOptions& opts, Allocator* alloc) {
     const usize n = x.size();
+    const CwtWavelet wavelet = opts.wavelet;
+    const i32 voices_per_octave = opts.voices_per_octave;
+    const f64 time_bandwidth = opts.time_bandwidth;
+    const f64 gamma = opts.gamma;
+    const bool extend_signal = opts.extend_signal;
+    const f64 fmin = opts.fmin;
+    const f64 fmax = opts.fmax;
+
     if (n < 4 || !(sample_rate > 0.0) || !keel::is_finite(sample_rate) || voices_per_octave < 1 ||
         voices_per_octave > 48) {
-        return res;
+        return ErrorCode::InvalidArgument;
     }
     if (!keel::is_finite(fmin) || !keel::is_finite(fmax) || fmin < 0.0 || fmax < 0.0) {
-        return res;
+        return ErrorCode::InvalidArgument;
     }
     if (fmin > 0.0 && fmax > 0.0 && !(fmax > fmin)) {
-        return res;
+        return ErrorCode::InvalidArgument;
     }
     if (wavelet == CwtWavelet::Morse) {
         if (!(gamma > 0.0) || !keel::is_finite(gamma) || !(time_bandwidth > gamma) ||
             time_bandwidth > 40.0 * gamma || !keel::is_finite(time_bandwidth)) {
-            return res;
+            return ErrorCode::InvalidArgument;
         }
     }
 
@@ -656,27 +687,28 @@ CwtResult cwt(ArrayRef<f64> x, CwtWavelet wavelet, f64 sample_rate, i32 voices_p
 
     f64 n_oct = keel::log2(smax / s0);
     if (!keel::is_finite(n_oct)) {
-        return res;
+        return ErrorCode::InvalidArgument;
     }
     if (n_oct < 0.0) n_oct = 0.0;
     const f64 scale_span = nv * n_oct + 1e-12;
     if (scale_span > 1e6) {
-        return res;
+        return ErrorCode::Overflow;
     }
     const usize n_scales = 1 + as<usize>(keel::floor(scale_span));
     if (n_scales > Limits<usize>::kMax / n) {
-        return res;
+        return ErrorCode::Overflow;
     }
 
     const usize half_n = n / 2;
     const usize pad_l = extend_signal ? ((half_n < 100000) ? half_n : 100000) : 0;
     if (pad_l > Limits<usize>::kMax / 2 || n > Limits<usize>::kMax - 2 * pad_l) {
-        return res;
+        return ErrorCode::Overflow;
     }
     const usize n_pad = n + 2 * pad_l;
 
     ArenaTemp scratch = keel::get_scratch(alloc);
     Array<f64> scales(n_scales, scratch.allocator());
+    CwtResult res{Array<c64>(alloc), Array<f64>(alloc), Array<f64>(alloc), n_scales, n};
     res.freqs.resize(n_scales);
     for (usize j = 0; j < n_scales; ++j) {
         scales[j] = s0 * keel::pow(2.0, as<f64>(j) / nv);
@@ -694,15 +726,11 @@ CwtResult cwt(ArrayRef<f64> x, CwtWavelet wavelet, f64 sample_rate, i32 voices_p
         x_pad[pad_l + n + i] = x[n - 1 - i];
     }
 
-    auto plan_res = fft::FftPlan1D::create(n_pad, scratch.allocator());
-    if (!plan_res.is_ok()) {
-        return CwtResult{Array<c64>(alloc), Array<f64>(alloc), Array<f64>(alloc), 0, 0};
-    }
-    const fft::FftPlan1D& plan = plan_res.value();
+    KEEL_TRY_ASSIGN(fft::FftPlan1D plan, fft::FftPlan1D::create(n_pad, scratch.allocator()));
 
     const usize k_max = n_pad / 2;
     Array<c64> x_half(k_max + 1, scratch.allocator());
-    plan.exec_rfft(x_pad, x_half);
+    plan.exec_rfft(x_pad.as_ref(), x_half.as_mut_ref());
 
     Array<f64> omega(k_max + 1, scratch.allocator());
     const f64 d_omega = kTau / as<f64>(n_pad);
@@ -710,9 +738,7 @@ CwtResult cwt(ArrayRef<f64> x, CwtWavelet wavelet, f64 sample_rate, i32 voices_p
         omega[k] = as<f64>(k) * d_omega;
     }
 
-    res.cfs_colmajor.resize(n_scales * n);
-    res.num_scales = n_scales;
-    res.num_samples = n;
+    res.cfs.resize(n_scales * n);
 
     Array<c64> prod_row(n_pad, scratch.allocator());
     Array<c64> y_row(n_pad, scratch.allocator());
@@ -747,9 +773,10 @@ CwtResult cwt(ArrayRef<f64> x, CwtWavelet wavelet, f64 sample_rate, i32 voices_p
             }
         }
 
-        plan.exec(prod_row, y_row, fft::FftDirection::Inverse, fft::FftNormalization::Backward);
+        plan.exec(prod_row.as_ref(), y_row.as_mut_ref(), fft::FftDirection::Inverse,
+                  fft::FftNormalization::Backward);
         for (usize i = 0; i < n; ++i) {
-            res.cfs_colmajor[j + i * n_scales] = y_row[pad_l + i];
+            res.cfs[j + i * n_scales] = y_row[pad_l + i];
         }
     }
 

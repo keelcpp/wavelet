@@ -559,11 +559,15 @@ void copy_to_array(Array<f64>& dst, const f64* src, usize n, Allocator* alloc) {
 
 } // namespace
 
-bool lookup_filters(StringRef name, FilterBank& out, Allocator* alloc) {
-    if (name.empty()) return false;
+Result<FilterBank> lookup_filters(StringRef name, Allocator* alloc) {
+    if (name.empty()) {
+        return ErrorCode::InvalidArgument;
+    }
 
     for (const OrthSpec& s : kOrthFamilies) {
         if (name == s.name) {
+            FilterBank out{Array<f64>(alloc), Array<f64>(alloc), Array<f64>(alloc),
+                           Array<f64>(alloc)};
             const usize n = s.len;
             copy_to_array(out.lo_d, s.lo_d, n, alloc);
             f64 sum = 0.0;
@@ -572,9 +576,6 @@ bool lookup_filters(StringRef name, FilterBank& out, Allocator* alloc) {
                 const f64 norm = kSqrt2 / sum;
                 for (usize k = 0; k < n; ++k) out.lo_d[k] *= norm;
             }
-            out.lo_r = Array<f64>(alloc);
-            out.hi_r = Array<f64>(alloc);
-            out.hi_d = Array<f64>(alloc);
             out.lo_r.resize(n);
             out.hi_r.resize(n);
             out.hi_d.resize(n);
@@ -584,29 +585,42 @@ bool lookup_filters(StringRef name, FilterBank& out, Allocator* alloc) {
                 out.hi_r[k] = sgn * out.lo_r[n - 1 - k];
             }
             for (usize k = 0; k < n; ++k) out.hi_d[k] = out.hi_r[n - 1 - k];
-            return true;
+            return out;
         }
     }
 
     for (const BiorSpec& b : kBiorFamilies) {
         if (name == b.name) {
+            FilterBank out{Array<f64>(alloc), Array<f64>(alloc), Array<f64>(alloc),
+                           Array<f64>(alloc)};
             copy_to_array(out.lo_d, b.lo_d, b.len, alloc);
             copy_to_array(out.hi_d, b.hi_d, b.len, alloc);
             copy_to_array(out.lo_r, b.lo_r, b.len, alloc);
             copy_to_array(out.hi_r, b.hi_r, b.len, alloc);
-            return true;
+            return out;
         }
     }
-    return false;
+    return ErrorCode::NotFound;
 }
 
-FilterBank orthfilt(ArrayRef<f64> scaling_w, Allocator* alloc) {
-    FilterBank fb{Array<f64>(alloc), Array<f64>(alloc), Array<f64>(alloc), Array<f64>(alloc)};
+Result<FilterBank> orthfilt(ArrayRef<f64> scaling_w, Allocator* alloc) {
     const usize n = scaling_w.size();
-    if (n == 0) return fb;
+    if (n == 0) {
+        return ErrorCode::InvalidArgument;
+    }
     f64 sum = 0.0;
-    for (usize k = 0; k < n; ++k) sum += scaling_w[k];
-    const f64 scale = (sum != 0.0) ? (kSqrt2 / sum) : kSqrt2;
+    for (usize k = 0; k < n; ++k) {
+        if (!keel::is_finite(scaling_w[k])) {
+            return ErrorCode::InvalidArgument;
+        }
+        sum += scaling_w[k];
+    }
+    if (!keel::is_finite(sum) || sum == 0.0) {
+        return ErrorCode::InvalidArgument;
+    }
+
+    FilterBank fb{Array<f64>(alloc), Array<f64>(alloc), Array<f64>(alloc), Array<f64>(alloc)};
+    const f64 scale = kSqrt2 / sum;
     fb.lo_r.resize(n);
     fb.lo_d.resize(n);
     fb.hi_r.resize(n);
@@ -621,9 +635,16 @@ FilterBank orthfilt(ArrayRef<f64> scaling_w, Allocator* alloc) {
     return fb;
 }
 
-void qmf(ArrayRef<f64> x, MutArrayRef<f64> out, i32 parity) noexcept {
-    const usize n = min(x.size(), out.size());
-    if (n == 0) return;
+Error qmf(ArrayRef<f64> x, MutArrayRef<f64> out) noexcept {
+    return qmf(x, 0, out);
+}
+
+Error qmf(ArrayRef<f64> x, i32 parity, MutArrayRef<f64> out) noexcept {
+    const usize n = x.size();
+    if (out.size() < n) {
+        return ErrorCode::InvalidArgument;
+    }
+    if (n == 0) return Error::ok();
     const bool flip = (parity & 1) != 0;
     const usize half = (n + 1) / 2;
     for (usize k = 0; k < half; ++k) {
@@ -637,6 +658,7 @@ void qmf(ArrayRef<f64> x, MutArrayRef<f64> out, i32 parity) noexcept {
             out[j] = neg_j ? -xk : xk;
         }
     }
+    return Error::ok();
 }
 
 } // namespace keel::wavelet

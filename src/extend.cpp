@@ -24,57 +24,53 @@ namespace {
 }
 
 template <typename T>
-Array<T> extend_1d_impl(ArrayRef<T> xv, i64 lf, ExtendSide side, ExtendMode mode,
-                        Allocator* alloc) {
-    Array<T> out(alloc);
-    if (xv.empty()) {
-        return out;
-    }
-    if (lf < 0) {
-        lf = 0;
+Result<Array<T>> extend_1d_impl(ArrayRef<T> xv, i64 lf, ExtendSide side, ExtendMode mode,
+                                Allocator* alloc) {
+    if (xv.empty() || lf < 0) {
+        return ErrorCode::InvalidArgument;
     }
     if (xv.size() > as<usize>(Limits<i64>::kMax / 2)) {
-        return out;
+        return ErrorCode::Overflow;
     }
     const i64 n = as<i64>(xv.size());
 
     ArenaTemp scratch = get_scratch(alloc);
     Array<T> src(xv, scratch.allocator());
-    if (mode == ExtendMode::kPer && (n % 2) == 1) {
+    if (mode == ExtendMode::Per && (n % 2) == 1) {
         src.push_back(xv[as<usize>(n - 1)]);
     }
-    const ArrayRef<T> mid = (mode == ExtendMode::kPer) ? src.as_ref() : xv;
+    const ArrayRef<T> mid = (mode == ExtendMode::Per) ? src.as_ref() : xv;
     const i64 mlen = as<i64>(mid.size());
 
-    const i64 left_n = (side == ExtendSide::kRight) ? 0 : lf;
-    const i64 right_n = (side == ExtendSide::kLeft) ? 0 : lf;
+    const i64 left_n = (side == ExtendSide::Right) ? 0 : lf;
+    const i64 right_n = (side == ExtendSide::Left) ? 0 : lf;
     const usize ul = as<usize>(left_n);
     const usize um = as<usize>(mlen);
     const usize ur = as<usize>(right_n);
     if (ul > Limits<usize>::kMax - um || ur > Limits<usize>::kMax - (ul + um)) {
-        return out;
+        return ErrorCode::Overflow;
     }
 
     auto sample_at = [&](i64 idx) noexcept -> T {
         switch (mode) {
-        case ExtendMode::kSym: {
+        case ExtendMode::Sym: {
             const i64 period = 2 * n;
             const i64 r = euclid_mod(idx, period);
             return (r < n) ? xv[as<usize>(r)] : xv[as<usize>(period - 1 - r)];
         }
-        case ExtendMode::kSymW: {
+        case ExtendMode::SymW: {
             if (n == 1) return xv[0];
             const i64 period = 2 * (n - 1);
             const i64 r = euclid_mod(idx, period);
             return (r < n) ? xv[as<usize>(r)] : xv[as<usize>(period - r)];
         }
-        case ExtendMode::kAsym: {
+        case ExtendMode::Asym: {
             if (n == 1) return xv[0];
             const i64 period = 2 * n;
             const i64 r = euclid_mod(idx, period);
             return (r < n) ? xv[as<usize>(r)] : -xv[as<usize>(period - 1 - r)];
         }
-        case ExtendMode::kAsymW: {
+        case ExtendMode::AsymW: {
             if (n == 1) return xv[0];
             const i64 period = 2 * (n - 1);
             const i64 q = floor_div(idx, period);
@@ -84,9 +80,9 @@ Array<T> extend_1d_impl(ArrayRef<T> xv, i64 lf, ExtendSide side, ExtendMode mode
             const T span = xv[as<usize>(n - 1)] - xv[0];
             return base + T(as<f64>(q) * 2.0) * span;
         }
-        case ExtendMode::kSp0:
+        case ExtendMode::Sp0:
             return (idx < 0) ? xv[0] : xv[as<usize>(n - 1)];
-        case ExtendMode::kSp1:
+        case ExtendMode::Sp1:
             if (idx < 0) {
                 const T slope = (n >= 2) ? (xv[1] - xv[0]) : T(0);
                 return xv[0] + T(as<f64>(idx)) * slope;
@@ -94,16 +90,17 @@ Array<T> extend_1d_impl(ArrayRef<T> xv, i64 lf, ExtendSide side, ExtendMode mode
                 const T slope = (n >= 2) ? (xv[as<usize>(n - 1)] - xv[as<usize>(n - 2)]) : T(0);
                 return xv[as<usize>(n - 1)] + T(as<f64>(idx - (n - 1))) * slope;
             }
-        case ExtendMode::kPer:
+        case ExtendMode::Per:
             return src[as<usize>(euclid_mod(idx, mlen))];
-        case ExtendMode::kPpd:
+        case ExtendMode::Ppd:
             return xv[as<usize>(euclid_mod(idx, n))];
-        case ExtendMode::kZpd:
+        case ExtendMode::Zpd:
             return T(0);
         }
         return T(0);
     };
 
+    Array<T> out(alloc);
     out.reserve(ul + um + ur);
     for (i64 i = 0; i < left_n; ++i) {
         out.push_back(sample_at(i - left_n));
@@ -119,13 +116,13 @@ Array<T> extend_1d_impl(ArrayRef<T> xv, i64 lf, ExtendSide side, ExtendMode mode
 
 } // namespace
 
-Array<f64> wextend_1d(ArrayRef<f64> x, i64 lf, ExtendSide side, ExtendMode mode,
-                      Allocator* alloc) {
+Result<Array<f64>> wextend_1d(ArrayRef<f64> x, i64 lf, ExtendSide side, ExtendMode mode,
+                              Allocator* alloc) {
     return extend_1d_impl<f64>(x, lf, side, mode, alloc);
 }
 
-Array<c64> wextend_1d_c64(ArrayRef<c64> x, i64 lf, ExtendSide side, ExtendMode mode,
-                          Allocator* alloc) {
+Result<Array<c64>> wextend_1d(ArrayRef<c64> x, i64 lf, ExtendSide side, ExtendMode mode,
+                              Allocator* alloc) {
     return extend_1d_impl<c64>(x, lf, side, mode, alloc);
 }
 
