@@ -83,7 +83,9 @@ Result<SwtResult> swt_ad(ArrayRef<f64> x, i32 level, ArrayRef<f64> lo_d, ArrayRe
     a_row.resize(n);
     d_row.resize(n);
 
-    SwtResult res{Array<f64>(alloc), Array<f64>(alloc), h_rows, n};
+    SwtResult res(alloc);
+    res.levels = h_rows;
+    res.length = n;
     res.swa.resize(h_rows * n);
     res.swd.resize(h_rows * n);
 
@@ -153,7 +155,9 @@ Result<ModwtResult> modwt(ArrayRef<f64> x, i32 level, const FilterBank& fb, Allo
     a.resize(n);
     for (usize i = 0; i < n; ++i) a[i] = x[i];
 
-    ModwtResult res{Array<f64>(alloc), lv, n};
+    ModwtResult res(alloc);
+    res.levels = lv;
+    res.length = n;
     res.w.resize(h_rows * n);
     usize step_mod = 1 % n;
     for (usize k = 0; k < lv; ++k) {

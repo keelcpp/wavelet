@@ -152,7 +152,8 @@ void test_filters_and_dwt_roundtrip() {
     check(keel::wavelet::wavedec(keel::ArrayRef<keel::f64>{}, 2, db4).is_err(), "wavedec empty x rejected");
 
     const keel::usize bad_l[3] = {4, keel::Limits<keel::usize>::kMax, 8};
-    check(keel::wavelet::detcoef(sig16, bad_l, 1).is_err(), "detcoef overflow l rejected");
+    check(keel::wavelet::detcoef(sig16, bad_l, 0).is_err(), "detcoef overflow l rejected");
+    check(keel::wavelet::detcoef(sig16, bad_l, 1).is_err(), "detcoef out-of-range level rejected");
     check(keel::wavelet::appcoef(sig16, bad_l, db4.lo_r, db4.hi_r, 0).is_err(), "appcoef overflow l rejected");
     auto dec_ok = keel::wavelet::wavedec(sig16, 2, db4).value();
     check(keel::wavelet::appcoef(dec_ok.c, dec_ok.l, keel::ArrayRef<keel::f64>{}, db4.hi_r, 0).is_err(),
@@ -275,9 +276,13 @@ void test_swt_denoise_entropy() {
     check(keel::wavelet::threshold_soft(zero_in, -1.0, zero_out).is_ok(), "threshold_soft neg t");
     check_near(zero_out[0], 0.0, 1e-15, "threshold_soft(0, -1) == 0");
 
-    check(keel::is_nan(keel::wavelet::noise_sigma_mad(v_nan)), "noise_sigma_mad propagates NaN");
+    check(keel::wavelet::noise_sigma_mad(keel::ArrayRef<keel::f64>{}).is_err(),
+          "noise_sigma_mad empty rejected");
+    check(keel::wavelet::noise_sigma_mad(v_nan).is_err(), "noise_sigma_mad NaN rejected");
     const keel::f64 huge_pair[2] = {1e308, 1e308};
-    check(keel::is_finite(keel::wavelet::noise_sigma_mad(huge_pair)), "noise_sigma_mad no midpoint overflow");
+    auto mad_huge = keel::wavelet::noise_sigma_mad(huge_pair);
+    check(mad_huge.is_ok() && keel::is_finite(mad_huge.value()),
+          "noise_sigma_mad no midpoint overflow");
 
     check_near(keel::wavelet::entropy(v, keel::wavelet::EntropyKind::Threshold, 1.0), 2.0, 1e-15, "threshold entropy");
     check(keel::is_nan(keel::wavelet::entropy(v_nan, keel::wavelet::EntropyKind::Shannon)), "entropy Shannon NaN");
@@ -326,21 +331,21 @@ void test_multilevel_haar_dyad() {
     check_near(ea_t.value(), ea, 1e-10, "wenergy 1e-200 ea matches");
     check_near(ea_t.value() + ed_t[0] + ed_t[1] + ed_t[2], 100.0, 1e-10, "wenergy 1e-200 sums to 100%");
 
-    // wrcoef: A3 + D3 + D2 + D1 == original signal
-    auto a3 = keel::wavelet::wrcoef(false, dec.c, dec.l, fb.lo_r, fb.hi_r, 3).value();
-    auto d3 = keel::wavelet::wrcoef(true, dec.c, dec.l, fb.lo_r, fb.hi_r, 3).value();
-    auto d2 = keel::wavelet::wrcoef(true, dec.c, dec.l, fb.lo_r, fb.hi_r, 2).value();
-    auto d1 = keel::wavelet::wrcoef(true, dec.c, dec.l, fb.lo_r, fb.hi_r, 1).value();
-    check(a3.size() == 24 && d1.size() == 24, "wrcoef length");
+    // wrcoef: A3 + D2 + D1 + D0 == original signal (0-based detail levels 0..2)
+    auto a3 = keel::wavelet::wrcoef(dec.c, dec.l, fb.lo_r, fb.hi_r, false, 3).value();
+    auto d2 = keel::wavelet::wrcoef(dec.c, dec.l, fb.lo_r, fb.hi_r, true, 2).value();
+    auto d1 = keel::wavelet::wrcoef(dec.c, dec.l, fb.lo_r, fb.hi_r, true, 1).value();
+    auto d0 = keel::wavelet::wrcoef(dec.c, dec.l, fb.lo_r, fb.hi_r, true, 0).value();
+    check(a3.size() == 24 && d0.size() == 24, "wrcoef length");
     for (keel::usize i = 0; i < 24; ++i) {
-        check_near(a3[i] + d3[i] + d2[i] + d1[i], sig[i], 1e-10, "wrcoef perfect sum");
+        check_near(a3[i] + d2[i] + d1[i] + d0[i], sig[i], 1e-10, "wrcoef perfect sum");
     }
 
     // upcoef & exact integer wmaxlev
     const keel::f64 impulse[1] = {1.0};
-    auto up = keel::wavelet::upcoef(false, impulse, fb, 2);
+    auto up = keel::wavelet::upcoef(impulse, fb, false, 2);
     check(up.is_ok() && up.value().size() > 0, "upcoef non-empty");
-    auto up0 = keel::wavelet::upcoef(false, sig, fb, 0, 10);
+    auto up0 = keel::wavelet::upcoef(sig, fb, false, 0, 10);
     check(up0.is_ok() && up0.value().size() == 10, "upcoef level 0 crop");
     check(keel::wavelet::wmaxlev(64, 6) == 3, "wmaxlev(64, db3)");
     check(keel::wavelet::wmaxlev(10, 6) == 1, "wmaxlev(10, db3) exact boundary");
@@ -358,9 +363,10 @@ void test_multilevel_haar_dyad() {
     for (keel::usize i = 0; i < 120; ++i) {
         check_near(rec2.out[i], img[i], 1e-9, "wavedec2/waverec2 roundtrip");
     }
-    auto dh1 =
-        keel::wavelet::detcoef2(keel::wavelet::Detail2D::Horizontal, dec2.c, dec2.s_rows, dec2.s_cols, 1).value();
-    check(dh1.rows == dec2.s_rows[2] && dh1.cols == dec2.s_cols[2], "detcoef2 shape");
+    auto dh0 = keel::wavelet::detcoef2(dec2.c, dec2.s_rows, dec2.s_cols,
+                                       keel::wavelet::Detail2D::Horizontal, 0)
+                   .value();
+    check(dh0.rows == dec2.s_rows[2] && dh0.cols == dec2.s_cols[2], "detcoef2 shape");
 
     keel::wavelet::FilterBank bad_fb;
     check(keel::wavelet::wavedec2(keel::MatRef<keel::f64>(img, 10, 12), 2, bad_fb).is_err(),
@@ -638,14 +644,14 @@ keel::i32 dump_reference(keel::StringRef dir) {
         const keel::f64 en[4] = {ea_res.value(), ed[0], ed[1], ed[2]};
         if (!write_bin(dir, "wenergy_db3.bin", en, 4)) return 2;
 
-        auto a2 = keel::wavelet::wrcoef(false, dec.c, dec.l, db3.lo_r, db3.hi_r, 2).value();
-        auto d2 = keel::wavelet::wrcoef(true, dec.c, dec.l, db3.lo_r, db3.hi_r, 2).value();
+        auto a2 = keel::wavelet::wrcoef(dec.c, dec.l, db3.lo_r, db3.hi_r, false, 2).value();
+        auto d2 = keel::wavelet::wrcoef(dec.c, dec.l, db3.lo_r, db3.hi_r, true, 1).value();
         if (!write_bin(dir, "wrcoef_a2.bin", a2.data(), a2.size())) return 2;
         if (!write_bin(dir, "wrcoef_d2.bin", d2.data(), d2.size())) return 2;
 
-        auto up_a = keel::wavelet::upcoef(false, sig3, db3, 2).value();
-        auto up_d = keel::wavelet::upcoef(true, sig3, db3, 1).value();
-        auto up_crop = keel::wavelet::upcoef(false, sig3, db3, 2, 10).value();
+        auto up_a = keel::wavelet::upcoef(sig3, db3, false, 2).value();
+        auto up_d = keel::wavelet::upcoef(sig3, db3, true, 1).value();
+        auto up_crop = keel::wavelet::upcoef(sig3, db3, false, 2, 10).value();
         if (!write_bin(dir, "upcoef_a2.bin", up_a.data(), up_a.size())) return 2;
         if (!write_bin(dir, "upcoef_d1.bin", up_d.data(), up_d.size())) return 2;
         if (!write_bin(dir, "upcoef_a2_crop10.bin", up_crop.data(), up_crop.size())) return 2;
@@ -699,7 +705,9 @@ keel::i32 dump_reference(keel::StringRef dir) {
         if (!keel::wavelet::threshold_soft(v, 1.0, t_soft).is_ok()) return 2;
         if (!keel::wavelet::threshold_hard(v, 1.0, t_hard).is_ok()) return 2;
         const keel::f64 c_mad[6] = {1.0, -2.0, 3.0, -4.0, 5.0, -6.0};
-        const keel::f64 mad = keel::wavelet::noise_sigma_mad(c_mad);
+        auto mad_res = keel::wavelet::noise_sigma_mad(c_mad);
+        if (!mad_res.is_ok()) return 2;
+        const keel::f64 mad = mad_res.value();
         const keel::f64 ents[5] = {
             keel::wavelet::entropy(v, keel::wavelet::EntropyKind::Shannon),
             keel::wavelet::entropy(v, keel::wavelet::EntropyKind::LogEnergy),

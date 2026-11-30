@@ -566,8 +566,7 @@ Result<FilterBank> lookup_filters(StringRef name, Allocator* alloc) {
 
     for (const OrthSpec& s : kOrthFamilies) {
         if (name == s.name) {
-            FilterBank out{Array<f64>(alloc), Array<f64>(alloc), Array<f64>(alloc),
-                           Array<f64>(alloc)};
+            FilterBank out(alloc);
             const usize n = s.len;
             copy_to_array(out.lo_d, s.lo_d, n, alloc);
             f64 sum = 0.0;
@@ -591,8 +590,7 @@ Result<FilterBank> lookup_filters(StringRef name, Allocator* alloc) {
 
     for (const BiorSpec& b : kBiorFamilies) {
         if (name == b.name) {
-            FilterBank out{Array<f64>(alloc), Array<f64>(alloc), Array<f64>(alloc),
-                           Array<f64>(alloc)};
+            FilterBank out(alloc);
             copy_to_array(out.lo_d, b.lo_d, b.len, alloc);
             copy_to_array(out.hi_d, b.hi_d, b.len, alloc);
             copy_to_array(out.lo_r, b.lo_r, b.len, alloc);
@@ -619,7 +617,7 @@ Result<FilterBank> orthfilt(ArrayRef<f64> scaling_w, Allocator* alloc) {
         return ErrorCode::InvalidArgument;
     }
 
-    FilterBank fb{Array<f64>(alloc), Array<f64>(alloc), Array<f64>(alloc), Array<f64>(alloc)};
+    FilterBank fb(alloc);
     const f64 scale = kSqrt2 / sum;
     fb.lo_r.resize(n);
     fb.lo_d.resize(n);

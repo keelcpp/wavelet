@@ -185,7 +185,7 @@ Result<Wavedec1Result> wavedec(ArrayRef<f64> x, i32 level, const FilterBank& fb,
         total += details[k].size();
     }
 
-    Wavedec1Result res{Array<f64>(alloc), Array<usize>(alloc)};
+    Wavedec1Result res(alloc);
     res.l.reserve(lv + 2);
     res.l.push_back(running.size());
     for (usize k = lv; k > 0; --k) res.l.push_back(details[k - 1].size());
@@ -259,7 +259,7 @@ Result<Array<f64>> detcoef(ArrayRef<f64> c, ArrayRef<usize> l, i32 level, Alloca
         return ErrorCode::InvalidArgument;
     }
     const i32 n_max = as<i32>(l.size()) - 2;
-    if (level < 1 || level > n_max) {
+    if (level < 0 || level >= n_max) {
         return ErrorCode::InvalidArgument;
     }
 
@@ -267,14 +267,15 @@ Result<Array<f64>> detcoef(ArrayRef<f64> c, ArrayRef<usize> l, i32 level, Alloca
     if (off > c.size()) {
         return ErrorCode::InvalidArgument;
     }
-    for (i32 k = 0; k < n_max - level; ++k) {
+    const i32 steps = n_max - 1 - level;
+    for (i32 k = 0; k < steps; ++k) {
         const usize step_len = l[1 + as<usize>(k)];
         if (step_len > c.size() - off) {
             return ErrorCode::InvalidArgument;
         }
         off += step_len;
     }
-    const usize d_len = l[as<usize>(n_max - level + 1)];
+    const usize d_len = l[as<usize>(n_max - level)];
     if (d_len > c.size() - off) {
         return ErrorCode::InvalidArgument;
     }
@@ -341,8 +342,9 @@ Result<Dwt2Result> dwt2(MatRef<f64> x, const FilterBank& fb, Allocator* alloc) {
     }
 
     // Pass 2: 1D DWT along each column of lo_r_mat (-> ca, ch) and hi_r_mat (-> cv, cd).
-    Dwt2Result res{Array<f64>(alloc), Array<f64>(alloc), Array<f64>(alloc), Array<f64>(alloc),
-                   out_rows, out_cols};
+    Dwt2Result res(alloc);
+    res.rows = out_rows;
+    res.cols = out_cols;
     res.ca.resize(band_n);
     res.ch.resize(band_n);
     res.cv.resize(band_n);

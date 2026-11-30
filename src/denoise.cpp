@@ -71,14 +71,18 @@ Error threshold_hard(ArrayRef<f64> x, f64 t, MutArrayRef<f64> out) noexcept {
     return Error::ok();
 }
 
-f64 noise_sigma_mad(ArrayRef<f64> detail, Allocator* alloc) {
+Result<f64> noise_sigma_mad(ArrayRef<f64> detail, Allocator* alloc) {
     const usize n = detail.size();
-    if (n == 0) return 0.0;
+    if (n == 0) {
+        return ErrorCode::InvalidArgument;
+    }
     ArenaTemp scratch = keel::get_scratch(alloc);
     Array<f64> tmp(scratch.allocator());
     tmp.resize(n);
     for (usize i = 0; i < n; ++i) {
-        if (is_nan(detail[i])) return kNaN;
+        if (is_nan(detail[i])) {
+            return ErrorCode::InvalidArgument;
+        }
         tmp[i] = abs(detail[i]);
     }
     sort_f64(tmp.data(), n);
@@ -109,8 +113,8 @@ Result<Array<f64>> denoise_visushrink(ArrayRef<f64> x, i32 level, const FilterBa
     ArenaTemp scratch = keel::get_scratch(alloc);
     KEEL_TRY_ASSIGN(Wavedec1Result dec, wavedec(x, use_level, fb, scratch.allocator()));
     KEEL_TRY_ASSIGN(Array<f64> cd1,
-                    detcoef(dec.c.as_ref(), dec.l.as_ref(), 1, scratch.allocator()));
-    const f64 sigma = noise_sigma_mad(cd1.as_ref(), scratch.allocator());
+                    detcoef(dec.c.as_ref(), dec.l.as_ref(), 0, scratch.allocator()));
+    KEEL_TRY_ASSIGN(f64 sigma, noise_sigma_mad(cd1.as_ref(), scratch.allocator()));
     const f64 thr = sigma * sqrt(2.0 * log(as<f64>(n)));
 
     usize off = dec.l[0];

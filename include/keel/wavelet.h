@@ -22,6 +22,10 @@ struct FilterBank {
     Array<f64> hi_d; ///< Analysis (decomposition) high-pass filter
     Array<f64> lo_r; ///< Synthesis (reconstruction) low-pass filter
     Array<f64> hi_r; ///< Synthesis (reconstruction) high-pass filter
+
+    FilterBank() noexcept = default;
+    explicit FilterBank(Allocator* alloc) noexcept
+        : lo_d(alloc), hi_d(alloc), lo_r(alloc), hi_r(alloc) {}
 };
 
 /// Look up a built-in orthogonal or biorthogonal wavelet filter bank by name.
@@ -43,6 +47,11 @@ struct FilterBank {
 struct Dwt1Result {
     Array<f64> ca; ///< Approximation coefficients
     Array<f64> cd; ///< Detail coefficients
+
+    Dwt1Result() noexcept = default;
+    explicit Dwt1Result(Allocator* alloc) noexcept : ca(alloc), cd(alloc) {}
+    Dwt1Result(Array<f64> ca_in, Array<f64> cd_in) noexcept
+        : ca(move(ca_in)), cd(move(cd_in)) {}
 };
 
 [[nodiscard]] Result<Dwt1Result> dwt(ArrayRef<f64> x, ArrayRef<f64> lo_d, ArrayRef<f64> hi_d,
@@ -55,6 +64,9 @@ struct Dwt1Result {
 struct Wavedec1Result {
     Array<f64> c;   ///< Packed [cA_n, cD_n, cD_{n-1}, ..., cD_1]
     Array<usize> l; ///< Bookkeeping lengths [|cA_n|, |cD_n|, ..., |cD_1|, |x|]
+
+    Wavedec1Result() noexcept = default;
+    explicit Wavedec1Result(Allocator* alloc) noexcept : c(alloc), l(alloc) {}
 };
 
 [[nodiscard]] Result<Wavedec1Result> wavedec(ArrayRef<f64> x, i32 level, const FilterBank& fb,
@@ -67,6 +79,8 @@ struct Wavedec1Result {
                                          ArrayRef<f64> hi_r, i32 level = -1,
                                          Allocator* alloc = nullptr);
 
+/// Extract 0-based detail subband `level` (`0 .. n_max - 1`, where `0` is finest detail `cD_1`
+/// and `n_max - 1` is coarsest detail `cD_N`).
 [[nodiscard]] Result<Array<f64>> detcoef(ArrayRef<f64> c, ArrayRef<usize> l, i32 level,
                                          Allocator* alloc = nullptr);
 
@@ -82,6 +96,10 @@ struct Dwt2Result {
     usize rows = 0;
     usize cols = 0;
 
+    Dwt2Result() noexcept = default;
+    explicit Dwt2Result(Allocator* alloc) noexcept
+        : ca(alloc), ch(alloc), cv(alloc), cd(alloc) {}
+
     [[nodiscard]] MatRef<f64> ca_view() const noexcept { return MatRef<f64>(ca.as_ref(), rows, cols); }
     [[nodiscard]] MatRef<f64> ch_view() const noexcept { return MatRef<f64>(ch.as_ref(), rows, cols); }
     [[nodiscard]] MatRef<f64> cv_view() const noexcept { return MatRef<f64>(cv.as_ref(), rows, cols); }
@@ -95,6 +113,11 @@ struct Idwt2Result {
     Array<f64> out; ///< Column-major matrix (rows x cols)
     usize rows = 0;
     usize cols = 0;
+
+    Idwt2Result() noexcept = default;
+    explicit Idwt2Result(Allocator* alloc) noexcept : out(alloc) {}
+    Idwt2Result(Array<f64> out_in, usize rows_in, usize cols_in) noexcept
+        : out(move(out_in)), rows(rows_in), cols(cols_in) {}
 
     [[nodiscard]] MatRef<f64> view() const noexcept { return MatRef<f64>(out.as_ref(), rows, cols); }
 };
@@ -114,6 +137,9 @@ struct SwtResult {
     usize levels = 0;
     usize length = 0;
 
+    SwtResult() noexcept = default;
+    explicit SwtResult(Allocator* alloc) noexcept : swa(alloc), swd(alloc) {}
+
     [[nodiscard]] MatRef<f64> swa_view() const noexcept {
         return MatRef<f64>(swa.as_ref(), levels, length);
     }
@@ -130,6 +156,9 @@ struct ModwtResult {
     Array<f64> w; ///< Column-major ((levels + 1) x length)
     usize levels = 0;
     usize length = 0;
+
+    ModwtResult() noexcept = default;
+    explicit ModwtResult(Allocator* alloc) noexcept : w(alloc) {}
 
     [[nodiscard]] MatRef<f64> view() const noexcept {
         return MatRef<f64>(w.as_ref(), levels + 1, length);
@@ -153,7 +182,7 @@ struct ModwtResult {
 [[nodiscard]] Error threshold_hard(ArrayRef<f64> x, f64 t, MutArrayRef<f64> out) noexcept;
 
 /// Robust noise standard deviation estimate: median(|detail|) / 0.6745.
-[[nodiscard]] f64 noise_sigma_mad(ArrayRef<f64> detail, Allocator* alloc = nullptr);
+[[nodiscard]] Result<f64> noise_sigma_mad(ArrayRef<f64> detail, Allocator* alloc = nullptr);
 
 /// Universal-threshold (VisuShrink) soft-thresholding 1D wavelet denoiser.
 [[nodiscard]] Result<Array<f64>> denoise_visushrink(ArrayRef<f64> x, i32 level,
@@ -176,19 +205,21 @@ enum class EntropyKind : u8 {
 
 /// Energy percentages for a 1D `wavedec` decomposition `(c, l)`.
 /// Returns approximation percentage `ea` and writes finest-first detail percentages
-/// `ed_out[0..n_levels-1]` (level 1 .. level N).
+/// `ed_out[0..n_levels-1]` (detail level 0 .. n_levels - 1).
 [[nodiscard]] Result<f64> wenergy(ArrayRef<f64> c, ArrayRef<usize> l,
                                   MutArrayRef<f64> ed_out) noexcept;
 
 /// Direct upsampling and synthesis filtering (`is_detail == false` for approximation, `true` for detail).
-[[nodiscard]] Result<Array<f64>> upcoef(bool is_detail, ArrayRef<f64> x, const FilterBank& fb,
+[[nodiscard]] Result<Array<f64>> upcoef(ArrayRef<f64> x, const FilterBank& fb, bool is_detail,
                                         i32 level, i64 target_len = -1,
                                         Allocator* alloc = nullptr);
 
 /// Single-branch 1D reconstruction from a `wavedec` `(c, l)` decomposition.
-/// `level == -1` selects the coarsest level `N`.
-[[nodiscard]] Result<Array<f64>> wrcoef(bool is_detail, ArrayRef<f64> c, ArrayRef<usize> l,
-                                        ArrayRef<f64> lo_r, ArrayRef<f64> hi_r, i32 level = -1,
+/// For `is_detail == false`, `level` is in `0 .. n_max` (`-1` selects coarsest `n_max`).
+/// For `is_detail == true`, `level` is 0-based in `0 .. n_max - 1` (`0` = finest detail `cD_1`,
+/// `-1` selects coarsest detail `n_max - 1`).
+[[nodiscard]] Result<Array<f64>> wrcoef(ArrayRef<f64> c, ArrayRef<usize> l, ArrayRef<f64> lo_r,
+                                        ArrayRef<f64> hi_r, bool is_detail, i32 level = -1,
                                         Allocator* alloc = nullptr);
 
 /// Maximum useful wavelet decomposition level for a signal of length `signal_len` and filter length `filter_len`.
@@ -204,6 +235,10 @@ struct Wavedec2Result {
     Array<f64> c;        ///< Packed [cA_N | cH_N cV_N cD_N | ... | cH_1 cV_1 cD_1]
     Array<usize> s_rows; ///< Bookkeeping row sizes (N + 2 entries)
     Array<usize> s_cols; ///< Bookkeeping col sizes (N + 2 entries)
+
+    Wavedec2Result() noexcept = default;
+    explicit Wavedec2Result(Allocator* alloc) noexcept
+        : c(alloc), s_rows(alloc), s_cols(alloc) {}
 };
 
 [[nodiscard]] Result<Wavedec2Result> wavedec2(MatRef<f64> x, i32 level, const FilterBank& fb,
@@ -217,8 +252,10 @@ struct Wavedec2Result {
                                            ArrayRef<usize> s_cols, const FilterBank& fb,
                                            Allocator* alloc = nullptr);
 
-[[nodiscard]] Result<Idwt2Result> detcoef2(Detail2D kind, ArrayRef<f64> c, ArrayRef<usize> s_rows,
-                                           ArrayRef<usize> s_cols, i32 level,
+/// Extract 2D 0-based detail subband `level` (`0 .. n_max - 1`, where `0` is finest detail `cD_1`
+/// and `n_max - 1` is coarsest detail `cD_N`).
+[[nodiscard]] Result<Idwt2Result> detcoef2(ArrayRef<f64> c, ArrayRef<usize> s_rows,
+                                           ArrayRef<usize> s_cols, Detail2D kind, i32 level,
                                            Allocator* alloc = nullptr);
 
 /// Largest k such that 2^k divides `n`.
@@ -239,8 +276,6 @@ struct Wavedec2Result {
                                MutArrayRef<f64> x_out) noexcept;
 [[nodiscard]] Error ihaar_step(ArrayRef<f64> a, ArrayRef<f64> d, bool integer_lifting,
                                MutArrayRef<f64> x_out) noexcept;
-[[nodiscard]] Error ihaar_step(ArrayRef<c64> a, ArrayRef<f64> d,
-                               MutArrayRef<c64> x_out) noexcept;
 [[nodiscard]] Error ihaar_step(ArrayRef<c64> a, ArrayRef<c64> d,
                                MutArrayRef<c64> x_out) noexcept;
 
@@ -276,6 +311,10 @@ struct WavefunPsiResult {
     Array<c64> psi_cplx;
     Array<f64> xval;
     bool is_complex = false;
+
+    WavefunPsiResult() noexcept = default;
+    explicit WavefunPsiResult(Allocator* alloc) noexcept
+        : psi_real(alloc), psi_cplx(alloc), xval(alloc) {}
 };
 
 [[nodiscard]] Result<WavefunPsiResult> wavefun_psi(StringRef name, i32 iter = 8,
@@ -287,6 +326,10 @@ struct CentfrqResult {
     Array<f64> recfreq_real;
     Array<c64> recfreq_cplx;
     bool is_complex = false;
+
+    CentfrqResult() noexcept = default;
+    explicit CentfrqResult(Allocator* alloc) noexcept
+        : xval(alloc), recfreq_real(alloc), recfreq_cplx(alloc) {}
 };
 
 [[nodiscard]] Result<CentfrqResult> centfrq(StringRef name, i32 iter = 8, bool with_recfreq = false,
@@ -314,6 +357,9 @@ struct CwtResult {
     Array<f64> coi;   ///< Cone of influence frequencies in Hz (length num_samples)
     usize num_scales = 0;
     usize num_samples = 0;
+
+    CwtResult() noexcept = default;
+    explicit CwtResult(Allocator* alloc) noexcept : cfs(alloc), freqs(alloc), coi(alloc) {}
 
     [[nodiscard]] MatRef<c64> cfs_view() const noexcept {
         return MatRef<c64>(cfs.as_ref(), num_scales, num_samples);

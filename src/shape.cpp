@@ -356,7 +356,7 @@ Result<WavefunPsiResult> wavefun_psi(StringRef name, i32 iter, Allocator* alloc)
         return ErrorCode::InvalidArgument;
     }
 
-    WavefunPsiResult res{Array<f64>(alloc), Array<c64>(alloc), Array<f64>(alloc), false};
+    WavefunPsiResult res(alloc);
     ArenaTemp scratch = keel::get_scratch(alloc);
     String wname(name, scratch.allocator());
     for (usize i = 0; i < wname.size(); ++i) {
@@ -533,11 +533,11 @@ Result<CentfrqResult> centfrq(StringRef name, i32 iter, bool with_recfreq, Alloc
 
     Array<c64> spec(n, scratch.allocator());
     if (wf.is_complex) {
-        plan.exec(ArrayRef<c64>(wf.psi_cplx.data(), n), spec.as_mut_ref(),
-                  fft::FftDirection::Forward, fft::FftNormalization::Backward);
+        KEEL_TRY(plan.exec(ArrayRef<c64>(wf.psi_cplx.data(), n), fft::FftDirection::Forward,
+                           fft::FftNormalization::Backward, spec.as_mut_ref()));
     } else {
-        plan.exec_real_to_complex(ArrayRef<f64>(wf.psi_real.data(), n), spec.as_mut_ref(),
-                                  fft::FftNormalization::Backward);
+        KEEL_TRY(plan.exec_real_to_complex(ArrayRef<f64>(wf.psi_real.data(), n),
+                                           fft::FftNormalization::Backward, spec.as_mut_ref()));
     }
 
     usize best_idx0 = 0;
@@ -550,7 +550,8 @@ Result<CentfrqResult> centfrq(StringRef name, i32 iter, bool with_recfreq, Alloc
         }
     }
 
-    CentfrqResult res{0.0, Array<f64>(alloc), Array<f64>(alloc), Array<c64>(alloc), wf.is_complex};
+    CentfrqResult res(alloc);
+    res.is_complex = wf.is_complex;
     const usize ind = best_idx0 + 1;
     const usize ind_fold = (as<f64>(ind) > 0.5 * as<f64>(n)) ? (n + 2 - ind) : ind;
     res.freq = as<f64>(ind_fold - 1) / t_span;
@@ -708,7 +709,9 @@ Result<CwtResult> cwt(ArrayRef<f64> x, f64 sample_rate, const CwtOptions& opts, 
 
     ArenaTemp scratch = keel::get_scratch(alloc);
     Array<f64> scales(n_scales, scratch.allocator());
-    CwtResult res{Array<c64>(alloc), Array<f64>(alloc), Array<f64>(alloc), n_scales, n};
+    CwtResult res(alloc);
+    res.num_scales = n_scales;
+    res.num_samples = n;
     res.freqs.resize(n_scales);
     for (usize j = 0; j < n_scales; ++j) {
         scales[j] = s0 * keel::pow(2.0, as<f64>(j) / nv);
@@ -730,7 +733,7 @@ Result<CwtResult> cwt(ArrayRef<f64> x, f64 sample_rate, const CwtOptions& opts, 
 
     const usize k_max = n_pad / 2;
     Array<c64> x_half(k_max + 1, scratch.allocator());
-    plan.exec_rfft(x_pad.as_ref(), x_half.as_mut_ref());
+    KEEL_TRY(plan.exec_rfft(x_pad.as_ref(), x_half.as_mut_ref()));
 
     Array<f64> omega(k_max + 1, scratch.allocator());
     const f64 d_omega = kTau / as<f64>(n_pad);
@@ -773,8 +776,8 @@ Result<CwtResult> cwt(ArrayRef<f64> x, f64 sample_rate, const CwtOptions& opts, 
             }
         }
 
-        plan.exec(prod_row.as_ref(), y_row.as_mut_ref(), fft::FftDirection::Inverse,
-                  fft::FftNormalization::Backward);
+        KEEL_TRY(plan.exec(prod_row.as_ref(), fft::FftDirection::Inverse,
+                           fft::FftNormalization::Backward, y_row.as_mut_ref()));
         for (usize i = 0; i < n; ++i) {
             res.cfs[j + i * n_scales] = y_row[pad_l + i];
         }
