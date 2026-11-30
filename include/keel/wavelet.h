@@ -100,10 +100,10 @@ struct Dwt2Result {
     explicit Dwt2Result(Allocator* alloc) noexcept
         : ca(alloc), ch(alloc), cv(alloc), cd(alloc) {}
 
-    [[nodiscard]] MatRef<f64> ca_view() const noexcept { return MatRef<f64>(ca.as_ref(), rows, cols); }
-    [[nodiscard]] MatRef<f64> ch_view() const noexcept { return MatRef<f64>(ch.as_ref(), rows, cols); }
-    [[nodiscard]] MatRef<f64> cv_view() const noexcept { return MatRef<f64>(cv.as_ref(), rows, cols); }
-    [[nodiscard]] MatRef<f64> cd_view() const noexcept { return MatRef<f64>(cd.as_ref(), rows, cols); }
+    [[nodiscard]] MatRef<f64> ca_view() const noexcept KEEL_LIFETIMEBOUND { return MatRef<f64>(ca.as_ref(), rows, cols); }
+    [[nodiscard]] MatRef<f64> ch_view() const noexcept KEEL_LIFETIMEBOUND { return MatRef<f64>(ch.as_ref(), rows, cols); }
+    [[nodiscard]] MatRef<f64> cv_view() const noexcept KEEL_LIFETIMEBOUND { return MatRef<f64>(cv.as_ref(), rows, cols); }
+    [[nodiscard]] MatRef<f64> cd_view() const noexcept KEEL_LIFETIMEBOUND { return MatRef<f64>(cd.as_ref(), rows, cols); }
 };
 
 [[nodiscard]] Result<Dwt2Result> dwt2(MatRef<f64> x, const FilterBank& fb,
@@ -119,7 +119,7 @@ struct Idwt2Result {
     Idwt2Result(Array<f64> out_in, usize rows_in, usize cols_in) noexcept
         : out(move(out_in)), rows(rows_in), cols(cols_in) {}
 
-    [[nodiscard]] MatRef<f64> view() const noexcept { return MatRef<f64>(out.as_ref(), rows, cols); }
+    [[nodiscard]] MatRef<f64> view() const noexcept KEEL_LIFETIMEBOUND { return MatRef<f64>(out.as_ref(), rows, cols); }
 };
 
 [[nodiscard]] Result<Idwt2Result> idwt2(MatRef<f64> ca, MatRef<f64> ch, MatRef<f64> cv,
@@ -140,10 +140,10 @@ struct SwtResult {
     SwtResult() noexcept = default;
     explicit SwtResult(Allocator* alloc) noexcept : swa(alloc), swd(alloc) {}
 
-    [[nodiscard]] MatRef<f64> swa_view() const noexcept {
+    [[nodiscard]] MatRef<f64> swa_view() const noexcept KEEL_LIFETIMEBOUND {
         return MatRef<f64>(swa.as_ref(), levels, length);
     }
-    [[nodiscard]] MatRef<f64> swd_view() const noexcept {
+    [[nodiscard]] MatRef<f64> swd_view() const noexcept KEEL_LIFETIMEBOUND {
         return MatRef<f64>(swd.as_ref(), levels, length);
     }
 };
@@ -160,7 +160,7 @@ struct ModwtResult {
     ModwtResult() noexcept = default;
     explicit ModwtResult(Allocator* alloc) noexcept : w(alloc) {}
 
-    [[nodiscard]] MatRef<f64> view() const noexcept {
+    [[nodiscard]] MatRef<f64> view() const noexcept KEEL_LIFETIMEBOUND {
         return MatRef<f64>(w.as_ref(), levels + 1, length);
     }
 };
@@ -361,7 +361,7 @@ struct CwtResult {
     CwtResult() noexcept = default;
     explicit CwtResult(Allocator* alloc) noexcept : cfs(alloc), freqs(alloc), coi(alloc) {}
 
-    [[nodiscard]] MatRef<c64> cfs_view() const noexcept {
+    [[nodiscard]] MatRef<c64> cfs_view() const noexcept KEEL_LIFETIMEBOUND {
         return MatRef<c64>(cfs.as_ref(), num_scales, num_samples);
     }
 };
