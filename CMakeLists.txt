@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.21)
 project(keel_wavelet VERSION 1.0.0 LANGUAGES CXX)
 
 option(KEEL_WAVELET_NO_EXCEPTIONS_RTTI "Compile keel_wavelet without C++ exceptions and RTTI" OFF)
+option(KEEL_WAVELET_WARNINGS_AS_ERRORS "Treat compiler warnings as errors in keel_wavelet" ${PROJECT_IS_TOP_LEVEL})
 option(KEEL_WAVELET_BUILD_TESTS "Build keel_wavelet unit tests and header purity checks" ${PROJECT_IS_TOP_LEVEL})
 
 if(KEEL_WAVELET_BUILD_TESTS)
@@ -22,7 +23,7 @@ if(NOT TARGET keel::keel)
     FetchContent_Declare(
         keel
         GIT_REPOSITORY https://github.com/keelcpp/keel.git
-        GIT_TAG        9e165f4b9004d8b46dd15a683b9b7d192bcc7843
+        GIT_TAG        befcdeb5e42861791535c3a22948cf14f3b50241
     )
     FetchContent_MakeAvailable(keel)
 endif()
@@ -42,7 +43,7 @@ if(NOT TARGET keel::fft)
     FetchContent_Declare(
         keel_fft
         GIT_REPOSITORY https://github.com/keelcpp/fft.git
-        GIT_TAG        702a18bbed10b78dfc5e1814f62373a8a55b9717
+        GIT_TAG        2ffc245dfc7a236ff79c1801c800ca8f881772f1
     )
     FetchContent_MakeAvailable(keel_fft)
 endif()
@@ -77,7 +78,6 @@ target_include_directories(keel_wavelet PUBLIC
 )
 
 if(MSVC)
-    target_compile_options(keel_wavelet PRIVATE /W4 /utf-8)
     if(KEEL_WAVELET_NO_EXCEPTIONS_RTTI)
         string(REGEX REPLACE "/EH[a-z]+" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
         string(REGEX REPLACE "/GR" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
@@ -85,23 +85,25 @@ if(MSVC)
         target_compile_definitions(keel_wavelet PUBLIC _HAS_EXCEPTIONS=0)
     endif()
 else()
-    target_compile_options(keel_wavelet PRIVATE -Wall -Wextra -Wpedantic)
     if(KEEL_WAVELET_NO_EXCEPTIONS_RTTI)
         target_compile_options(keel_wavelet PUBLIC -fno-exceptions -fno-rtti)
     endif()
 endif()
 
-if(COMMAND keel_enforce_guidelines)
-    keel_enforce_guidelines(keel_wavelet
-        SCOPE ALL
-        BAN_RAW_INTS ALL
-        BAN_RAW_FLOATS ALL
-        HEADERS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/include"
-        STANDALONE_HEADERS ${KEEL_WAVELET_BUILD_TESTS}
-        TEST_NAME test_guidelines_headers
-        WARNINGS OFF
-    )
-endif()
+keel_enforce_guidelines(keel_wavelet
+    SCOPE ALL
+    BAN_STL ON
+    BAN_RAW_INTS ALL
+    BAN_RAW_FLOATS ALL
+    BAN_ARITHMETIC_STATIC_CAST ALL
+    ALLOW_STDEXCEPT OFF
+    HEADERS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    SCAN_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    STANDALONE_HEADERS ${KEEL_WAVELET_BUILD_TESTS}
+    TEST_NAME test_guidelines_headers
+    WARNINGS ON
+    WARNINGS_AS_ERRORS ${KEEL_WAVELET_WARNINGS_AS_ERRORS}
+)
 
 include(CMakePackageConfigHelpers)
 install(TARGETS keel_wavelet EXPORT keel_waveletTargets
@@ -136,19 +138,16 @@ if(KEEL_WAVELET_BUILD_TESTS)
 
     add_executable(test_wavelet tests/test_wavelet.cpp)
     target_link_libraries(test_wavelet PRIVATE keel::wavelet)
-    if(MSVC)
-        target_compile_options(test_wavelet PRIVATE /W4 /utf-8)
-    else()
-        target_compile_options(test_wavelet PRIVATE -Wall -Wextra -Wpedantic)
-    endif()
-    if(COMMAND keel_enforce_guidelines)
-        keel_enforce_guidelines(test_wavelet
-            SCOPE ALL
-            BAN_RAW_INTS ALL
-            BAN_RAW_FLOATS ALL
-            WARNINGS OFF
-        )
-    endif()
+    keel_enforce_guidelines(test_wavelet
+        SCOPE ALL
+        BAN_STL ON
+        BAN_RAW_INTS ALL
+        BAN_RAW_FLOATS ALL
+        BAN_ARITHMETIC_STATIC_CAST ALL
+        ALLOW_STDEXCEPT OFF
+        WARNINGS ON
+        WARNINGS_AS_ERRORS ${KEEL_WAVELET_WARNINGS_AS_ERRORS}
+    )
     add_test(NAME test_wavelet COMMAND test_wavelet)
 
     get_target_property(KEEL_CORE_INC_DIRS keel::keel INTERFACE_INCLUDE_DIRECTORIES)
