@@ -1,4 +1,4 @@
-#include "keel/wavelet.h"
+#include "stem/wavelet.h"
 
 #include "keel/arena.h"
 #include "keel/fft.h"
@@ -6,7 +6,9 @@
 #include "keel/number.h"
 #include "keel/utf8.h"
 
-namespace keel::wavelet {
+using namespace keel;
+
+namespace stem::wavelet {
 
 namespace {
 
@@ -797,4 +799,4 @@ Result<CwtResult> cwt(ArrayRef<f64> x, f64 sample_rate, const CwtOptions& opts, 
     return res;
 }
 
-} // namespace keel::wavelet
+} // namespace stem::wavelet

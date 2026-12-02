@@ -1,8 +1,10 @@
-#include "keel/wavelet.h"
+#include "stem/wavelet.h"
 
 #include "keel/arena.h"
 
-namespace keel::wavelet {
+using namespace keel;
+
+namespace stem::wavelet {
 
 namespace {
 
@@ -182,4 +184,4 @@ f64 entropy(ArrayRef<f64> x, EntropyKind kind, f64 param) noexcept {
     return e;
 }
 
-} // namespace keel::wavelet
+} // namespace stem::wavelet

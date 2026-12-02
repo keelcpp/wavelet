@@ -1,4 +1,4 @@
-# keel::wavelet
+# stem::wavelet
 
 Zero-STL C++20 discrete, stationary, and continuous wavelet transform library built on [`keel`](https://github.com/keelcpp/keel) and [`keel::fft`](https://github.com/keelcpp/fft).
 
@@ -11,8 +11,20 @@ Zero-STL C++20 discrete, stationary, and continuous wavelet transform library bu
 - **Undecimated transforms**: O(`N * lf`) à trous `swt_ad`, overflow-free `modwt` / `imodwt`
 - **Continuous wavelets & CWT**: `mexihat`, `morlet`, `meyeraux`, `shanwavf`, `cmorwavf`, `fbspwavf`, `gauswavf`, `cgauwavf`, `wavefun_psi`, `centfrq`, and analytic 1D `cwt` (Morse, Analytic Morlet, Bump)
 - **Denoising & entropy**: NaN-propagating `threshold_soft`, `threshold_hard`, `noise_sigma_mad`, `denoise_visushrink`, `entropy` (Shannon, LogEnergy, Threshold, SURE, Norm)
-- **Boundary extension**: `wextend_1d` / `wextend_1d_c64` supporting all 9 modes (`sym`, `symw`, `asym`, `asymw`, `sp0`, `sp1`, `per`, `zpd`, `ppd`) for arbitrary extension lengths `lf >= 0`
+- **Boundary extension**: `wextend_1d` supporting all 9 modes (`sym`, `symw`, `asym`, `asymw`, `sp0`, `sp1`, `per`, `zpd`, `ppd`) for arbitrary extension lengths `lf >= 0`
 - Zero STL headers in public headers and implementation; full `-fno-exceptions -fno-rtti` support
+
+## Usage
+
+```cpp
+#include <stem/wavelet.h>
+
+auto fb = stem::wavelet::lookup_filters("db4").value();
+keel::f64 x[16] = {1.0, 2.0, 3.0, 4.0, 3.0, 2.0, 1.0, 0.0,
+                   -1.0, -2.0, -3.0, -4.0, -3.0, -2.0, -1.0, 0.0};
+auto dec = stem::wavelet::wavedec(x, 2, fb).value();
+auto rec = stem::wavelet::waverec(dec.c, dec.l, fb).value();
+```
 
 ## Build & Test
 
@@ -20,5 +32,13 @@ Zero-STL C++20 discrete, stationary, and continuous wavelet transform library bu
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ctest --test-dir build --output-on-failure
-python tests/verify_reference.py build/Release/test_wavelet.exe
+python3 tests/verify_reference.py ./build/test_wavelet
+```
+
+`-fno-exceptions -fno-rtti` build:
+
+```bash
+cmake -S . -B build-noeh -DCMAKE_BUILD_TYPE=Release -DSTEM_WAVELET_NO_EXCEPTIONS_RTTI=ON
+cmake --build build-noeh -j
+ctest --test-dir build-noeh --output-on-failure
 ```

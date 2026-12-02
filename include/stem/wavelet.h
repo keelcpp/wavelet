@@ -11,7 +11,22 @@
 #include "keel/result.h"
 #include "keel/string.h"
 
-namespace keel::wavelet {
+namespace stem::wavelet {
+
+using keel::Allocator;
+using keel::Array;
+using keel::ArrayRef;
+using keel::c64;
+using keel::Error;
+using keel::f64;
+using keel::i32;
+using keel::i64;
+using keel::MatRef;
+using keel::MutArrayRef;
+using keel::Result;
+using keel::StringRef;
+using keel::u8;
+using keel::usize;
 
 // ============================================================================
 // Filter Banks (haar, db1..db10, sym2..sym10, coif1..coif5, bior*, rbio*)
@@ -51,7 +66,7 @@ struct Dwt1Result {
     Dwt1Result() noexcept = default;
     explicit Dwt1Result(Allocator* alloc) noexcept : ca(alloc), cd(alloc) {}
     Dwt1Result(Array<f64> ca_in, Array<f64> cd_in) noexcept
-        : ca(move(ca_in)), cd(move(cd_in)) {}
+        : ca(keel::move(ca_in)), cd(keel::move(cd_in)) {}
 };
 
 [[nodiscard]] Result<Dwt1Result> dwt(ArrayRef<f64> x, ArrayRef<f64> lo_d, ArrayRef<f64> hi_d,
@@ -117,7 +132,7 @@ struct Idwt2Result {
     Idwt2Result() noexcept = default;
     explicit Idwt2Result(Allocator* alloc) noexcept : out(alloc) {}
     Idwt2Result(Array<f64> out_in, usize rows_in, usize cols_in) noexcept
-        : out(move(out_in)), rows(rows_in), cols(cols_in) {}
+        : out(keel::move(out_in)), rows(rows_in), cols(cols_in) {}
 
     [[nodiscard]] MatRef<f64> view() const noexcept KEEL_LIFETIMEBOUND { return MatRef<f64>(out.as_ref(), rows, cols); }
 };
@@ -398,4 +413,4 @@ enum class ExtendSide : u8 {
 [[nodiscard]] Result<Array<c64>> wextend_1d(ArrayRef<c64> x, i64 lf, ExtendSide side,
                                             ExtendMode mode, Allocator* alloc = nullptr);
 
-} // namespace keel::wavelet
+} // namespace stem::wavelet

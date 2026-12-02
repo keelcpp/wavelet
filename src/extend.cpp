@@ -1,11 +1,13 @@
-// keelcpp/wavelet/src/extend.cpp
+// stemcpp/wavelet/src/extend.cpp
 // Pure zero-STL 1-D signal boundary extension (all 9 wavelet extension modes).
 
-#include "keel/wavelet.h"
+#include "stem/wavelet.h"
 
 #include "keel/arena.h"
 
-namespace keel::wavelet {
+using namespace keel;
+
+namespace stem::wavelet {
 
 namespace {
 
@@ -126,4 +128,4 @@ Result<Array<c64>> wextend_1d(ArrayRef<c64> x, i64 lf, ExtendSide side, ExtendMo
     return extend_1d_impl<c64>(x, lf, side, mode, alloc);
 }
 
-} // namespace keel::wavelet
+} // namespace stem::wavelet

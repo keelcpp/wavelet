@@ -1,6 +1,8 @@
-#include "keel/wavelet.h"
+#include "stem/wavelet.h"
 
-namespace keel::wavelet {
+using namespace keel;
+
+namespace stem::wavelet {
 
 namespace {
 
@@ -659,4 +661,4 @@ Error qmf(ArrayRef<f64> x, i32 parity, MutArrayRef<f64> out) noexcept {
     return Error::ok();
 }
 
-} // namespace keel::wavelet
+} // namespace stem::wavelet

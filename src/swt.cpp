@@ -1,8 +1,10 @@
-#include "keel/wavelet.h"
+#include "stem/wavelet.h"
 
 #include "keel/arena.h"
 
-namespace keel::wavelet {
+using namespace keel;
+
+namespace stem::wavelet {
 
 namespace {
 
@@ -223,4 +225,4 @@ Result<Array<f64>> imodwt(MatRef<f64> w, const FilterBank& fb, Allocator* alloc)
     return a;
 }
 
-} // namespace keel::wavelet
+} // namespace stem::wavelet

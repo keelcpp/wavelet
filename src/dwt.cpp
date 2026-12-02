@@ -1,8 +1,10 @@
-#include "keel/wavelet.h"
+#include "stem/wavelet.h"
 
 #include "keel/arena.h"
 
-namespace keel::wavelet {
+using namespace keel;
+
+namespace stem::wavelet {
 
 namespace {
 
@@ -464,4 +466,4 @@ Result<Idwt2Result> idwt2(MatRef<f64> ca, MatRef<f64> ch, MatRef<f64> cv, MatRef
     return res;
 }
 
-} // namespace keel::wavelet
+} // namespace stem::wavelet

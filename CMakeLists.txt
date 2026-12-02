@@ -1,11 +1,11 @@
 cmake_minimum_required(VERSION 3.21)
-project(keel_wavelet VERSION 1.0.0 LANGUAGES CXX)
+project(stem_wavelet VERSION 1.0.0 LANGUAGES CXX)
 
-option(KEEL_WAVELET_NO_EXCEPTIONS_RTTI "Compile keel_wavelet without C++ exceptions and RTTI" OFF)
-option(KEEL_WAVELET_WARNINGS_AS_ERRORS "Treat compiler warnings as errors in keel_wavelet" ${PROJECT_IS_TOP_LEVEL})
-option(KEEL_WAVELET_BUILD_TESTS "Build keel_wavelet unit tests and header purity checks" ${PROJECT_IS_TOP_LEVEL})
+option(STEM_WAVELET_NO_EXCEPTIONS_RTTI "Compile stem_wavelet without C++ exceptions and RTTI" OFF)
+option(STEM_WAVELET_WARNINGS_AS_ERRORS "Treat compiler warnings as errors in stem_wavelet" ${PROJECT_IS_TOP_LEVEL})
+option(STEM_WAVELET_BUILD_TESTS "Build stem_wavelet unit tests and header purity checks" ${PROJECT_IS_TOP_LEVEL})
 
-if(KEEL_WAVELET_BUILD_TESTS)
+if(STEM_WAVELET_BUILD_TESTS)
     enable_testing()
 endif()
 
@@ -16,14 +16,16 @@ if(NOT TARGET keel::keel)
     include(FetchContent)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../keel/CMakeLists.txt" AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_KEEL)
         set(FETCHCONTENT_SOURCE_DIR_KEEL "${CMAKE_CURRENT_SOURCE_DIR}/../keel" CACHE PATH "Local keel checkout")
+    elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../keelcpp/keel/CMakeLists.txt" AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_KEEL)
+        set(FETCHCONTENT_SOURCE_DIR_KEEL "${CMAKE_CURRENT_SOURCE_DIR}/../../keelcpp/keel" CACHE PATH "Local keel checkout")
     endif()
-    if(KEEL_WAVELET_NO_EXCEPTIONS_RTTI)
+    if(STEM_WAVELET_NO_EXCEPTIONS_RTTI)
         set(KEEL_NO_EXCEPTIONS_RTTI ON CACHE BOOL "" FORCE)
     endif()
     FetchContent_Declare(
         keel
         GIT_REPOSITORY https://github.com/keelcpp/keel.git
-        GIT_TAG        befcdeb5e42861791535c3a22948cf14f3b50241
+        GIT_TAG        4d7151744f7963edfaf5bb50a701efac344f769e
     )
     FetchContent_MakeAvailable(keel)
 endif()
@@ -36,19 +38,21 @@ if(NOT TARGET keel::fft)
     set(KEEL_FFT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../fft/CMakeLists.txt" AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_KEEL_FFT)
         set(FETCHCONTENT_SOURCE_DIR_KEEL_FFT "${CMAKE_CURRENT_SOURCE_DIR}/../fft" CACHE PATH "Local keel_fft checkout")
+    elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../keelcpp/fft/CMakeLists.txt" AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_KEEL_FFT)
+        set(FETCHCONTENT_SOURCE_DIR_KEEL_FFT "${CMAKE_CURRENT_SOURCE_DIR}/../../keelcpp/fft" CACHE PATH "Local keel_fft checkout")
     endif()
-    if(KEEL_WAVELET_NO_EXCEPTIONS_RTTI)
+    if(STEM_WAVELET_NO_EXCEPTIONS_RTTI)
         set(KEEL_FFT_NO_EXCEPTIONS_RTTI ON CACHE BOOL "" FORCE)
     endif()
     FetchContent_Declare(
         keel_fft
         GIT_REPOSITORY https://github.com/keelcpp/fft.git
-        GIT_TAG        2ffc245dfc7a236ff79c1801c800ca8f881772f1
+        GIT_TAG        7aca1a7fea7475ba3602c62f9b819794be8586c2
     )
     FetchContent_MakeAvailable(keel_fft)
 endif()
 
-add_library(keel_wavelet STATIC
+add_library(stem_wavelet STATIC
     src/filters.cpp
     src/dwt.cpp
     src/multilevel.cpp
@@ -57,87 +61,88 @@ add_library(keel_wavelet STATIC
     src/shape.cpp
     src/extend.cpp
 )
-add_library(keel::wavelet ALIAS keel_wavelet)
+add_library(stem::wavelet ALIAS stem_wavelet)
 
-target_link_libraries(keel_wavelet
+target_link_libraries(stem_wavelet
     PUBLIC  keel::keel
     PRIVATE keel::fft
 )
 
-target_compile_features(keel_wavelet PUBLIC cxx_std_20)
-set_target_properties(keel_wavelet PROPERTIES
+target_compile_features(stem_wavelet PUBLIC cxx_std_20)
+set_target_properties(stem_wavelet PROPERTIES
     CXX_STANDARD 20
     CXX_STANDARD_REQUIRED ON
     CXX_EXTENSIONS OFF
     POSITION_INDEPENDENT_CODE ON
 )
 
-target_include_directories(keel_wavelet PUBLIC
+target_include_directories(stem_wavelet PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>
 )
 
 if(MSVC)
-    if(KEEL_WAVELET_NO_EXCEPTIONS_RTTI)
+    if(STEM_WAVELET_NO_EXCEPTIONS_RTTI)
         string(REGEX REPLACE "/EH[a-z]+" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
         string(REGEX REPLACE "/GR" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
-        target_compile_options(keel_wavelet PUBLIC /EHs-c- /GR-)
-        target_compile_definitions(keel_wavelet PUBLIC _HAS_EXCEPTIONS=0)
+        target_compile_options(stem_wavelet PUBLIC /EHs-c- /GR-)
+        target_compile_definitions(stem_wavelet PUBLIC _HAS_EXCEPTIONS=0)
     endif()
 else()
-    if(KEEL_WAVELET_NO_EXCEPTIONS_RTTI)
-        target_compile_options(keel_wavelet PUBLIC -fno-exceptions -fno-rtti)
+    if(STEM_WAVELET_NO_EXCEPTIONS_RTTI)
+        target_compile_options(stem_wavelet PUBLIC -fno-exceptions -fno-rtti)
     endif()
 endif()
 
-keel_enforce_guidelines(keel_wavelet
+keel_enforce_guidelines(stem_wavelet
     SCOPE ALL
     BAN_STL ON
     BAN_RAW_INTS ALL
     BAN_RAW_FLOATS ALL
     BAN_ARITHMETIC_STATIC_CAST ALL
     ALLOW_STDEXCEPT OFF
+    ALLOWED_ANGLE_PREFIXES "keel/" "stem/"
     HEADERS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/include"
     SCAN_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/src"
-    STANDALONE_HEADERS ${KEEL_WAVELET_BUILD_TESTS}
+    STANDALONE_HEADERS ${STEM_WAVELET_BUILD_TESTS}
     TEST_NAME test_guidelines_headers
     WARNINGS ON
-    WARNINGS_AS_ERRORS ${KEEL_WAVELET_WARNINGS_AS_ERRORS}
+    WARNINGS_AS_ERRORS ${STEM_WAVELET_WARNINGS_AS_ERRORS}
 )
 
 include(CMakePackageConfigHelpers)
-install(TARGETS keel_wavelet EXPORT keel_waveletTargets
+install(TARGETS stem_wavelet EXPORT stem_waveletTargets
     ARCHIVE DESTINATION lib
     LIBRARY DESTINATION lib
     RUNTIME DESTINATION bin
 )
-install(DIRECTORY include/keel DESTINATION include)
-install(EXPORT keel_waveletTargets
-    FILE keel_waveletTargets.cmake
-    NAMESPACE keel::
-    DESTINATION lib/cmake/keel_wavelet
+install(DIRECTORY include/stem DESTINATION include)
+install(EXPORT stem_waveletTargets
+    FILE stem_waveletTargets.cmake
+    NAMESPACE stem::
+    DESTINATION lib/cmake/stem_wavelet
 )
 configure_package_config_file(
-    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/keel_waveletConfig.cmake.in"
-    "${CMAKE_CURRENT_BINARY_DIR}/keel_waveletConfig.cmake"
-    INSTALL_DESTINATION lib/cmake/keel_wavelet
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/stem_waveletConfig.cmake.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/stem_waveletConfig.cmake"
+    INSTALL_DESTINATION lib/cmake/stem_wavelet
 )
 write_basic_package_version_file(
-    "${CMAKE_CURRENT_BINARY_DIR}/keel_waveletConfigVersion.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/stem_waveletConfigVersion.cmake"
     VERSION ${PROJECT_VERSION}
     COMPATIBILITY SameMinorVersion
 )
 install(FILES
-    "${CMAKE_CURRENT_BINARY_DIR}/keel_waveletConfig.cmake"
-    "${CMAKE_CURRENT_BINARY_DIR}/keel_waveletConfigVersion.cmake"
-    DESTINATION lib/cmake/keel_wavelet
+    "${CMAKE_CURRENT_BINARY_DIR}/stem_waveletConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/stem_waveletConfigVersion.cmake"
+    DESTINATION lib/cmake/stem_wavelet
 )
 
-if(KEEL_WAVELET_BUILD_TESTS)
+if(STEM_WAVELET_BUILD_TESTS)
     enable_testing()
 
     add_executable(test_wavelet tests/test_wavelet.cpp)
-    target_link_libraries(test_wavelet PRIVATE keel::wavelet)
+    target_link_libraries(test_wavelet PRIVATE stem::wavelet)
     keel_enforce_guidelines(test_wavelet
         SCOPE ALL
         BAN_STL ON
@@ -145,8 +150,9 @@ if(KEEL_WAVELET_BUILD_TESTS)
         BAN_RAW_FLOATS ALL
         BAN_ARITHMETIC_STATIC_CAST ALL
         ALLOW_STDEXCEPT OFF
+        ALLOWED_ANGLE_PREFIXES "keel/" "stem/"
         WARNINGS ON
-        WARNINGS_AS_ERRORS ${KEEL_WAVELET_WARNINGS_AS_ERRORS}
+        WARNINGS_AS_ERRORS ${STEM_WAVELET_WARNINGS_AS_ERRORS}
     )
     add_test(NAME test_wavelet COMMAND test_wavelet)
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Differential reference verifier for keel::wavelet against MATLAB R2025b Wavelet Toolbox,
+"""Differential reference verifier for stem::wavelet against MATLAB R2025b Wavelet Toolbox,
 optional PyWavelets, and exact mathematical identities."""
 
 import math
