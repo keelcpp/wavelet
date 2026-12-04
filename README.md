@@ -2,6 +2,12 @@
 
 Zero-STL C++20 discrete, stationary, and continuous wavelet transform library built on [`keel`](https://github.com/keelcpp/keel) and [`keel::fft`](https://github.com/keelcpp/fft).
 
+## SAST Tools
+
+[![PVS-Studio](https://img.shields.io/badge/PVS--Studio-SAST%20Verified-01a8e5?style=for-the-badge)](https://pvs-studio.com/pvs-studio/?utm_source=website&utm_medium=github&utm_campaign=open_source)
+
+[PVS-Studio](https://pvs-studio.com/pvs-studio/?utm_source=website&utm_medium=github&utm_campaign=open_source) - static code analyzer for Enterprise (C, C++, C#, Go, and Java) and Web (JS and TS) development.
+
 ## Features
 
 - **55 built-in filter banks**: `haar`, `db1..db10`, `sym2..sym10`, `coif1..coif5`, `bior1.1..bior6.8`, `rbio1.1..rbio6.8`, plus `orthfilt` and in-place-safe `qmf`
